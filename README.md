@@ -199,6 +199,9 @@ Each task is small, self-contained, ends in a working app, and is committed sepa
 
 ## 8. Getting started
 
+**Live app:** https://sitewatch-foxsense.vercel.app (production; public). Every push to `main` deploys automatically; preview builds stay behind Vercel login.
+
+
 ```bash
 npm install
 npm run dev        # http://localhost:3000  → redirects to /dashboard
@@ -272,4 +275,5 @@ Building blocks:
 | 19-Nov-26 | All writes go through pure functions in `src/data/ops.ts` (permission check → validate → normalise → audit) | One tested path; identical rules can run on a server later |
 | 19-Nov-26 | Site roles editing "own activities" may change only actual start/end and % (FR-1.4) | Plans, vendors and names stay under PM control |
 | 19-Nov-26 | Native `<select>` and `<input type="date">` in forms | Fastest, most familiar controls on phones (NFR-7); no extra dependencies |
+| 23-Nov-26 | Production domain `sitewatch-foxsense.vercel.app`; Vercel Authentication limited to previews | Public, memorable link for the site team; test builds stay private |
 | 19-Nov-26 | Demo "today" for seeded actuals is 19-Nov-26; delays are computed against the real current date | Demo data stays realistic as time passes |
