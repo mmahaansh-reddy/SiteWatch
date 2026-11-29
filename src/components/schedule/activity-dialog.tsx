@@ -15,13 +15,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import * as ops from "@/data/ops";
-import { useData } from "@/data/store";
+import { createActivity, updateActivity, useData } from "@/data/store";
 import { predecessorWarnings } from "@/domain/schedule";
 import { TRADES, TRADE_LABELS, type Activity, type Trade } from "@/domain/types";
 import { usePermissions } from "@/hooks/use-permissions";
 import { addDays, formatDate, todayISO } from "@/lib/dates";
-import { DEMO_USERS } from "@/lib/demo-identities";
 
 interface FormState {
   name: string;
@@ -57,7 +55,6 @@ function toForm(a: Activity | null, defaults: { phaseId: string }): FormState {
 }
 
 const QUICK_PROGRESS = [0, 25, 50, 75, 100];
-const ENGINEERS = DEMO_USERS.filter((u) => u.role === "site_engineer");
 
 export function ActivityDialog({
   open,
@@ -75,7 +72,9 @@ export function ActivityDialog({
 }) {
   const { can } = usePermissions();
   const fullEdit = can("schedule", "create");
-  const run = useData((s) => s.run);
+  const members = useData((s) => s.members);
+  const engineers = members.filter((m) => m.role === "site_engineer");
+  const [busy, setBusy] = React.useState(false);
   const phases = useData((s) => s.phases);
   const vendors = useData((s) => s.vendors);
   const activities = useData((s) => s.activities);
@@ -110,7 +109,7 @@ export function ActivityDialog({
       )
     : [];
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
     const progress = Number(form.progress);
     const progressFields = {
@@ -129,25 +128,20 @@ export function ActivityDialog({
       engineerId: form.engineerId || null,
     };
 
+    setBusy(true);
     const result = activity
-      ? run((s, actor, today) => {
-          const patch: Partial<Activity> = fullEdit
+      ? await updateActivity(
+          activity.id,
+          fullEdit
             ? {
                 ...fullFields,
                 ...progressFields,
                 status: form.onHold ? "on_hold" : activity.status === "on_hold" ? "in_progress" : activity.status,
               }
-            : progressFields;
-          return ops.updateActivity(s, actor, activity.id, patch, today);
-        })
-      : run((s, actor, today) =>
-          ops.createActivity(
-            s,
-            actor,
-            { ...fullFields, ...progressFields, projectId, status: form.onHold ? "on_hold" : "not_started" },
-            today,
-          ),
-        );
+            : progressFields,
+        )
+      : await createActivity({ ...fullFields, ...progressFields, status: form.onHold ? "on_hold" : "not_started" });
+    setBusy(false);
 
     if (result.ok) {
       onOpenChange(false);
@@ -221,8 +215,8 @@ export function ActivityDialog({
               <Field label="Site engineer" htmlFor="a-eng">
                 <NativeSelect id="a-eng" value={form.engineerId} onChange={(e) => set("engineerId", e.target.value)}>
                   <option value="">— Unassigned —</option>
-                  {ENGINEERS.map((u) => (
-                    <option key={u.id} value={u.id}>
+                  {engineers.map((u) => (
+                    <option key={u.userId} value={u.userId}>
                       {u.name}
                     </option>
                   ))}
@@ -304,7 +298,9 @@ export function ActivityDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit">{activity ? "Save changes" : "Add activity"}</Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Saving…" : activity ? "Save changes" : "Add activity"}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

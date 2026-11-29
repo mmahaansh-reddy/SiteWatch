@@ -19,7 +19,7 @@ import {
   Banknote,
 } from "lucide-react";
 
-import { can, type PermissionModule, type Role } from "@/domain/permissions";
+import { canAny, type PermissionModule, type Role } from "@/domain/permissions";
 
 export type ModuleSlug =
   | "dashboard"
@@ -243,12 +243,15 @@ export const NAV_PERMISSION: Record<ModuleSlug, PermissionModule> = {
 /** Pages that have their own route folder (everything else uses the placeholder route). */
 export const BUILT_PAGES: ReadonlySet<ModuleSlug> = new Set<ModuleSlug>(["dashboard", "admin", "schedule", "vendors"]);
 
-export function canSeePage(role: Role, slug: ModuleSlug): boolean {
-  return can(role, NAV_PERMISSION[slug], "view");
+type Roles = Role | readonly Role[];
+const asRoles = (r: Roles): readonly Role[] => (Array.isArray(r) ? r : [r as Role]);
+
+export function canSeePage(roles: Roles, slug: ModuleSlug): boolean {
+  return canAny(asRoles(roles), NAV_PERMISSION[slug], "view");
 }
 
 /** Navigation filtered to the pages a role may open; empty groups are dropped. */
-export function navForRole(role: Role): NavGroup[] {
+export function navForRole(role: Roles): NavGroup[] {
   return NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => canSeePage(role, item.slug)),
@@ -256,7 +259,7 @@ export function navForRole(role: Role): NavGroup[] {
 }
 
 /** First web page a role can open (site roles have no dashboard home). */
-export function firstWebPageFor(role: Role): NavItem | undefined {
+export function firstWebPageFor(role: Roles): NavItem | undefined {
   const preferred = (["dashboard", "schedule"] as const)
     .map((slug) => findNavItem(slug))
     .find((item) => item && canSeePage(role, item.slug));

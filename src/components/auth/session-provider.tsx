@@ -1,0 +1,84 @@
+"use client";
+
+import * as React from "react";
+
+import { loadProject } from "@/data/store";
+import { supabase } from "@/lib/supabase/client";
+import { useSession, type Membership, type ProjectSummary } from "@/stores/session";
+
+/**
+ * Loads the signed-in user's profile, project roles and projects from Supabase, keeps them
+ * in sync with auth changes, and (re)loads project data when the current project changes.
+ */
+export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const projectId = useSession((s) => s.currentProjectId);
+  const status = useSession((s) => s.status);
+
+  React.useEffect(() => {
+    const sb = supabase();
+    let cancelled = false;
+
+    async function load() {
+      const {
+        data: { user },
+      } = await sb.auth.getUser();
+      if (cancelled) return;
+      if (!user) {
+        useSession.getState().clear();
+        return;
+      }
+      const [profile, memberships, projects] = await Promise.all([
+        sb.from("profiles").select("id, full_name, email, is_platform_admin").eq("id", user.id).maybeSingle(),
+        sb.from("project_members").select("project_id, role, vendor_id").eq("user_id", user.id),
+        sb.from("projects").select("id, name, location").eq("is_archived", false).order("created_at"),
+      ]);
+      if (cancelled) return;
+      const error = profile.error ?? memberships.error ?? projects.error;
+      if (error) {
+        useSession.getState().setStatus("error", error.message);
+        return;
+      }
+      useSession.getState().setLoaded({
+        profile: {
+          id: user.id,
+          name: profile.data?.full_name ?? user.email ?? "User",
+          email: profile.data?.email ?? user.email ?? null,
+          isPlatformAdmin: profile.data?.is_platform_admin ?? false,
+        },
+        memberships: (memberships.data ?? []).map(
+          (m): Membership => ({ projectId: m.project_id, role: m.role, vendorId: m.vendor_id }),
+        ),
+        projects: (projects.data ?? []).map(
+          (p): ProjectSummary => ({ id: p.id, name: p.name, location: p.location }),
+        ),
+      });
+    }
+
+    void load();
+    const { data: sub } = sb.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") useSession.getState().clear();
+      else if (event === "SIGNED_IN" || event === "USER_UPDATED") void load();
+    });
+    return () => {
+      cancelled = true;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Project data follows the selected project.
+  React.useEffect(() => {
+    if (status === "ready") void loadProject(projectId);
+  }, [status, projectId]);
+
+  // Pick up changes made by others when the tab regains focus.
+  React.useEffect(() => {
+    const onFocus = () => {
+      const id = useSession.getState().currentProjectId;
+      if (useSession.getState().status === "ready" && id) void loadProject(id, { quiet: true });
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
+  return <>{children}</>;
+}

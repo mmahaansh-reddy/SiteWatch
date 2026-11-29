@@ -24,7 +24,7 @@ export interface Actor {
   id: string;
   name: string;
   role: Role;
-  vendorId?: string;
+  vendorId?: string | null;
 }
 
 export class OpError extends Error {

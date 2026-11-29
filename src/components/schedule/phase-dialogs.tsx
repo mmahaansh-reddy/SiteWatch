@@ -14,8 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import * as ops from "@/data/ops";
-import { useData } from "@/data/store";
+import { cloneFloor, createPhase, updatePhase, useData } from "@/data/store";
 import type { Phase } from "@/domain/types";
 import { addDays, formatDate } from "@/lib/dates";
 
@@ -40,7 +39,7 @@ export function PhaseDialog({
   phase: Phase | null;
   projectId: string;
 }) {
-  const run = useData((s) => s.run);
+  const [busy, setBusy] = React.useState(false);
   const [name, setName] = React.useState("");
   const [kind, setKind] = React.useState<Phase["kind"]>("floor");
   const [error, setError] = React.useState<string | null>(null);
@@ -53,11 +52,11 @@ export function PhaseDialog({
     }
   }, [open, phase]);
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const result = phase
-      ? run((s, actor) => ops.updatePhase(s, actor, phase.id, { name, kind }))
-      : run((s, actor) => ops.createPhase(s, actor, { projectId, name, kind }));
+    setBusy(true);
+    const result = phase ? await updatePhase(phase.id, { name, kind }) : await createPhase({ name, kind });
+    setBusy(false);
     if (result.ok) onOpenChange(false);
     else setError(result.error);
   }
@@ -87,7 +86,9 @@ export function PhaseDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit">{phase ? "Save" : "Add phase"}</Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Saving…" : phase ? "Save" : "Add phase"}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -105,7 +106,7 @@ export function CloneFloorDialog({
   onOpenChange: (open: boolean) => void;
   projectId: string;
 }) {
-  const run = useData((s) => s.run);
+  const [busy, setBusy] = React.useState(false);
   const phases = useData((s) => s.phases);
   const activities = useData((s) => s.activities);
   const projectPhases = phases.filter((p) => p.projectId === projectId).sort((a, b) => a.order - b.order);
@@ -131,12 +132,12 @@ export function CloneFloorDialog({
   const sourceRows = activities.filter((a) => a.phaseId === source);
   const sourceStart = sourceRows.map((a) => a.plannedStart).sort()[0];
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
     const offsetDays = Number(offset);
-    const result = run((s, actor) =>
-      ops.cloneFloor(s, actor, { sourcePhaseId: source, targetPhaseId: target, offsetDays }),
-    );
+    setBusy(true);
+    const result = await cloneFloor({ sourcePhaseId: source, targetPhaseId: target, offsetDays });
+    setBusy(false);
     if (result.ok) onOpenChange(false);
     else setError(result.error);
   }
@@ -189,8 +190,8 @@ export function CloneFloorDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!source || !target}>
-              Copy activities
+            <Button type="submit" disabled={!source || !target || busy}>
+              {busy ? "Copying…" : "Copy activities"}
             </Button>
           </DialogFooter>
         </form>

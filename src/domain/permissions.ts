@@ -220,3 +220,31 @@ export function isSiteRole(role: Role): boolean {
 export function homeFor(role: Role): "/site" | "/dashboard" {
   return isSiteRole(role) ? "/site" : "/dashboard";
 }
+
+/* ── Multiple roles (e.g. a PM who is also a platform Admin) ───────────────── */
+
+const SCOPE_RANK: Record<Scope, number> = { own: 1, all: 2 };
+
+/** Widest scope any of the roles has for the action, or null. */
+export function scopeForAny(roles: readonly Role[], module: PermissionModule, action: Action): Scope | null {
+  let best: Scope | null = null;
+  for (const role of roles) {
+    const s = scopeFor(role, module, action);
+    if (s && (!best || SCOPE_RANK[s] > SCOPE_RANK[best])) best = s;
+  }
+  return best;
+}
+
+export function canAny(roles: readonly Role[], module: PermissionModule, action: Action): boolean {
+  return scopeForAny(roles, module, action) !== null;
+}
+
+export function canOnRecordAny(
+  roles: readonly Role[],
+  module: PermissionModule,
+  action: Action,
+  isOwn: boolean,
+): boolean {
+  const scope = scopeForAny(roles, module, action);
+  return scope === "all" || (scope === "own" && isOwn);
+}

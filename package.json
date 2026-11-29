@@ -2,7 +2,7 @@
   "name": "sitewatch",
   "version": "0.1.0",
   "private": true,
-  "description": "SiteWatch — site & construction management for Foxsense projects",
+  "description": "SiteWatch \u2014 site & construction management for Foxsense projects",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -16,6 +16,8 @@
     "@radix-ui/react-dropdown-menu": "^2.1.15",
     "@radix-ui/react-separator": "^1.1.7",
     "@radix-ui/react-slot": "^1.2.3",
+    "@supabase/ssr": "^0.6.1",
+    "@supabase/supabase-js": "^2.49.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.525.0",

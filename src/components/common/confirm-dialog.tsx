@@ -28,9 +28,10 @@ export function ConfirmDialog({
   title: string;
   description: string;
   confirmLabel?: string;
-  onConfirm: () => Result;
+  onConfirm: () => Result | Promise<Result>;
 }) {
   const [error, setError] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
     if (open) setError(null);
@@ -50,8 +51,11 @@ export function ConfirmDialog({
           </Button>
           <Button
             variant="destructive"
-            onClick={() => {
-              const result = onConfirm();
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              const result = await onConfirm();
+              setBusy(false);
               if (result.ok) onOpenChange(false);
               else setError(result.error);
             }}

@@ -24,7 +24,7 @@ export function DashboardView() {
 }
 
 function DashboardInner() {
-  const projectId = useSession((s) => s.currentProjectId);
+  const projectId = useSession((s) => s.currentProjectId) ?? "";
   const projects = useData((s) => s.projects);
   const allPhases = useData((s) => s.phases);
   const allActivities = useData((s) => s.activities);

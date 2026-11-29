@@ -11,12 +11,12 @@ import { RemarksDialog } from "@/components/schedule/remarks-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import * as ops from "@/data/ops";
-import { useActor, useData } from "@/data/store";
+import { useData } from "@/data/store";
 import { displayStatus } from "@/domain/schedule";
 import type { Activity } from "@/domain/types";
 import { usePermissions } from "@/hooks/use-permissions";
 import { addDays, formatDate, todayISO } from "@/lib/dates";
-import { useSession } from "@/stores/session";
+import { useCurrentUser, useSession } from "@/stores/session";
 
 const LOOKAHEAD_DAYS = 14;
 
@@ -30,8 +30,8 @@ export function MyActivities() {
 }
 
 function MyActivitiesInner() {
-  const projectId = useSession((s) => s.currentProjectId);
-  const actor = useActor();
+  const projectId = useSession((s) => s.currentProjectId) ?? "";
+  const actor = useCurrentUser();
   const { canOnRecord, scope } = usePermissions();
   const activities = useData((s) => s.activities);
   const vendors = useData((s) => s.vendors);

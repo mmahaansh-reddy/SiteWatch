@@ -26,7 +26,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <nav aria-label="Main" className="flex flex-col gap-5 px-3 py-4">
-      {navForRole(user.role).map((group) => (
+      {navForRole(user.roles).map((group) => (
         <div key={group.label} className="flex flex-col gap-1">
           <p className="text-muted-foreground px-2 text-xs font-medium tracking-wide uppercase">
             {group.label}

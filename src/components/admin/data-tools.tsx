@@ -1,19 +1,15 @@
 "use client";
 
-import * as React from "react";
-import { Database, Download, RotateCcw, Trash2, Upload } from "lucide-react";
+import { Database, Download } from "lucide-react";
 
-import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { DataReady } from "@/components/common/data-ready";
-import { FormError } from "@/components/common/field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import * as ops from "@/data/ops";
-import { buildDemoData, downloadBackup, useData } from "@/data/store";
+import { downloadBackup, useData } from "@/data/store";
 import { usePermissions } from "@/hooks/use-permissions";
 import { formatDateTime } from "@/lib/dates";
 
-/** Demo data, clear, JSON backup/restore (NFR-6) and the recent audit trail (FR-8.3). */
+/** Project data summary, JSON export (NFR-6) and the recent change log (FR-8.3). */
 export function DataTools() {
   return (
     <DataReady>
@@ -22,46 +18,30 @@ export function DataTools() {
   );
 }
 
+function fmt(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "—";
+  return String(v);
+}
+
 function DataToolsInner() {
-  const { role } = usePermissions();
-  const run = useData((s) => s.run);
+  const { can } = usePermissions();
   const phases = useData((s) => s.phases.length);
   const activities = useData((s) => s.activities.length);
   const vendors = useData((s) => s.vendors.length);
   const remarks = useData((s) => s.remarks.length);
-  const counts = { phases, activities, vendors, remarks };
   const audit = useData((s) => s.audit);
-  const [confirm, setConfirm] = React.useState<"reset" | "clear" | null>(null);
-  const [message, setMessage] = React.useState<string | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-  const fileRef = React.useRef<HTMLInputElement>(null);
-  const allowed = ops.canManageData(role);
-
-  async function onImport(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setError(null);
-    setMessage(null);
-    try {
-      const json: unknown = JSON.parse(await file.text());
-      const result = run((s, a) => ops.replaceAll(s, a, json, "import", `Imported ${file.name}`));
-      if (result.ok) setMessage(`Restored from ${file.name}.`);
-      else setError(result.error);
-    } catch {
-      setError("That file isn't valid JSON.");
-    }
-  }
+  const counts = { phases, activities, vendors, remarks };
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Database className="size-4" aria-hidden /> Data in this browser
+            <Database className="size-4" aria-hidden /> Project data
           </CardTitle>
           <CardDescription>
-            Data is saved on this device only (IndexedDB). Use backups to move it between browsers.
+            Stored securely in the SiteWatch database (Mumbai) and shared with everyone on the project,
+            according to their role. Backed up by Supabase.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -73,82 +53,47 @@ function DataToolsInner() {
               </div>
             ))}
           </dl>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={downloadBackup}>
-              <Download aria-hidden /> Download backup
-            </Button>
-            {allowed ? (
-              <>
-                <Button variant="outline" onClick={() => fileRef.current?.click()}>
-                  <Upload aria-hidden /> Restore backup
-                </Button>
-                <Button variant="outline" onClick={() => setConfirm("reset")}>
-                  <RotateCcw aria-hidden /> Load demo data
-                </Button>
-                <Button variant="outline" className="text-destructive" onClick={() => setConfirm("clear")}>
-                  <Trash2 aria-hidden /> Clear all data
-                </Button>
-              </>
-            ) : null}
-            <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={onImport} />
-          </div>
-          {message ? <p className="text-success text-sm">{message}</p> : null}
-          <FormError message={error} />
+          <Button variant="outline" onClick={downloadBackup}>
+            <Download aria-hidden /> Export what I can see (JSON)
+          </Button>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Recent changes</CardTitle>
-          <CardDescription>Audit trail: who changed what, and when (latest 25).</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {audit.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No changes recorded yet.</p>
-          ) : (
-            <ul className="divide-y text-sm">
-              {audit.slice(0, 25).map((e) => (
-                <li key={e.id} className="py-2">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span>
-                      <span className="font-medium">{e.userName}</span>{" "}
-                      <span className="text-muted-foreground">
-                        {e.action}d {e.entity}
-                      </span>{" "}
-                      {e.label}
-                    </span>
-                    <span className="text-muted-foreground text-xs">{formatDateTime(e.at)}</span>
-                  </div>
-                  {e.changes.length > 0 ? (
-                    <p className="text-muted-foreground mt-0.5 text-xs">
-                      {e.changes
-                        .map((c) => `${c.field}: ${String(c.from ?? "—")} → ${String(c.to ?? "—")}`)
-                        .join(" · ")}
-                    </p>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
-
-      <ConfirmDialog
-        open={confirm === "reset"}
-        onOpenChange={(o) => !o && setConfirm(null)}
-        title="Load demo data?"
-        description="Replaces everything in this browser with the Foxsense demo project. Download a backup first if you want to keep your data."
-        confirmLabel="Load demo data"
-        onConfirm={() => run((s, a) => ops.replaceAll(s, a, buildDemoData(), "reset", "Loaded demo data"))}
-      />
-      <ConfirmDialog
-        open={confirm === "clear"}
-        onOpenChange={(o) => !o && setConfirm(null)}
-        title="Clear all data?"
-        description="Removes all phases, activities, vendors and remarks from this browser so you can start fresh."
-        confirmLabel="Clear everything"
-        onConfirm={() => run((s, a) => ops.clearAll(s, a))}
-      />
+      {can("dashboard", "view") ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Recent changes</CardTitle>
+            <CardDescription>Change log: who changed what, and when (latest 25).</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {audit.length === 0 ? (
+              <p className="text-muted-foreground text-sm">No changes recorded yet.</p>
+            ) : (
+              <ul className="divide-y text-sm">
+                {audit.map((e) => (
+                  <li key={e.id} className="py-2">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span>
+                        <span className="font-medium">{e.userName}</span>{" "}
+                        <span className="text-muted-foreground">
+                          {e.action}d {e.entity}
+                        </span>{" "}
+                        {e.label}
+                      </span>
+                      <span className="text-muted-foreground text-xs">{formatDateTime(e.at)}</span>
+                    </div>
+                    {e.changes.length > 0 ? (
+                      <p className="text-muted-foreground mt-0.5 text-xs">
+                        {e.changes.map((c) => `${c.field}: ${fmt(c.from)} → ${fmt(c.to)}`).join(" · ")}
+                      </p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }

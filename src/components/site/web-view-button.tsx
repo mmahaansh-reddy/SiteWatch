@@ -12,7 +12,7 @@ import { useCurrentUser } from "@/stores/session";
 export function WebViewButton() {
   const hydrated = useHydrated();
   const user = useCurrentUser();
-  const page = hydrated ? firstWebPageFor(user.role) : undefined;
+  const page = hydrated ? firstWebPageFor(user.roles) : undefined;
   if (!page) return null;
 
   return (

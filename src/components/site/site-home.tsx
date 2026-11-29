@@ -58,7 +58,7 @@ const VIEW_LINKS: { label: string; icon: LucideIcon; module: PermissionModule; h
 
 export function SiteHome() {
   const hydrated = useHydrated();
-  const { role, can, scope } = usePermissions();
+  const { role, roles, can, scope } = usePermissions();
 
   if (!hydrated) {
     return <div className="bg-muted h-64 animate-pulse rounded-xl" aria-busy="true" />;
@@ -66,7 +66,7 @@ export function SiteHome() {
 
   const actions = SITE_ACTIONS.filter((a) => can(a.module, a.action));
   const views = VIEW_LINKS.filter((v) => can(v.module, "view"));
-  const webPage = firstWebPageFor(role);
+  const webPage = firstWebPageFor(roles);
 
   return (
     <div className="space-y-6">

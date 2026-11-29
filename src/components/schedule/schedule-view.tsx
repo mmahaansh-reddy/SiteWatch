@@ -37,7 +37,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import * as ops from "@/data/ops";
-import { useActor, useData } from "@/data/store";
+import { deleteActivity, deletePhase, useData } from "@/data/store";
 import {
   DISPLAY_STATUS_LABELS,
   displayStatus,
@@ -48,7 +48,7 @@ import {
 import { TRADE_LABELS, type Activity, type Phase } from "@/domain/types";
 import { usePermissions } from "@/hooks/use-permissions";
 import { formatDate, todayISO } from "@/lib/dates";
-import { useSession } from "@/stores/session";
+import { useCurrentUser, useSession } from "@/stores/session";
 
 import { ActivityDialog } from "./activity-dialog";
 import { CloneFloorDialog, PhaseDialog } from "./phase-dialogs";
@@ -72,10 +72,9 @@ type Dialog =
   | null;
 
 function ScheduleInner() {
-  const projectId = useSession((s) => s.currentProjectId);
-  const actor = useActor();
+  const projectId = useSession((s) => s.currentProjectId) ?? "";
+  const actor = useCurrentUser();
   const { can, canOnRecord, scope } = usePermissions();
-  const run = useData((s) => s.run);
   const phases = useData((s) => s.phases);
   const vendors = useData((s) => s.vendors);
   const remarks = useData((s) => s.remarks);
@@ -95,9 +94,7 @@ function ScheduleInner() {
           a.projectId === projectId &&
           canOnRecord("schedule", "view", ops.isOwnActivity(actor, a)),
       ),
-    // actor is rebuilt each render; its id/role are what matter
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allActivities, projectId, actor.id, actor.role, canOnRecord],
+    [allActivities, projectId, actor, canOnRecord],
   );
 
   const filtered = visible.filter((a) => {
@@ -393,13 +390,11 @@ function ScheduleInner() {
         title="Delete activity?"
         description={
           dialog?.kind === "delete-activity"
-            ? `"${dialog.activity.name}" and its remarks will be removed. This is recorded in the audit log.`
+            ? `"${dialog.activity.name}" and its remarks will be removed. This is recorded in the change log.`
             : ""
         }
         onConfirm={() =>
-          dialog?.kind === "delete-activity"
-            ? run((s, a) => ops.deleteActivity(s, a, dialog.activity.id))
-            : { ok: true }
+          dialog?.kind === "delete-activity" ? deleteActivity(dialog.activity.id) : { ok: true as const }
         }
       />
       <ConfirmDialog
@@ -407,9 +402,7 @@ function ScheduleInner() {
         onOpenChange={(o) => !o && setDialog(null)}
         title="Delete phase?"
         description={dialog?.kind === "delete-phase" ? `Delete "${dialog.phase.name}"? It must have no activities.` : ""}
-        onConfirm={() =>
-          dialog?.kind === "delete-phase" ? run((s, a) => ops.deletePhase(s, a, dialog.phase.id)) : { ok: true }
-        }
+        onConfirm={() => (dialog?.kind === "delete-phase" ? deletePhase(dialog.phase.id) : { ok: true as const })}
       />
     </>
   );

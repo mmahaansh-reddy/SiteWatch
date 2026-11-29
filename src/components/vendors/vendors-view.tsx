@@ -28,10 +28,11 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import * as ops from "@/data/ops";
-import { useActor, useData, useSnapshot } from "@/data/store";
+import { deactivateVendor, saveVendor, useSnapshot, type VendorDraft } from "@/data/store";
 import { TRADES, TRADE_LABELS, type Trade, type Vendor } from "@/domain/types";
 import { usePermissions } from "@/hooks/use-permissions";
 import { formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
+import { useCurrentUser } from "@/stores/session";
 
 export function VendorsView() {
   return (
@@ -43,9 +44,8 @@ export function VendorsView() {
 
 function VendorsInner() {
   const snapshot = useSnapshot();
-  const actor = useActor();
+  const actor = useCurrentUser();
   const { can } = usePermissions();
-  const run = useData((s) => s.run);
   const [editing, setEditing] = React.useState<Vendor | null | "new">(null);
   const [deleting, setDeleting] = React.useState<Vendor | null>(null);
 
@@ -113,7 +113,7 @@ function VendorsInner() {
                           </DropdownMenuItem>
                           {can("vendors", "delete") ? (
                             <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(v)}>
-                              <Trash2 /> Delete
+                              <Trash2 /> Deactivate
                             </DropdownMenuItem>
                           ) : null}
                         </DropdownMenuContent>
@@ -138,15 +138,20 @@ function VendorsInner() {
       <ConfirmDialog
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
-        title="Delete vendor?"
-        description={deleting ? `"${deleting.name}" will be removed and unassigned from its activities.` : ""}
-        onConfirm={() => (deleting ? run((s, a) => ops.deleteVendor(s, a, deleting.id)) : { ok: true })}
+        title="Deactivate vendor?"
+        confirmLabel="Deactivate"
+        description={
+          deleting
+            ? `"${deleting.name}" will be hidden from lists. Its history, activities and invoices are kept.`
+            : ""
+        }
+        onConfirm={() => (deleting ? deactivateVendor(deleting.id) : { ok: true as const })}
       />
     </>
   );
 }
 
-const EMPTY: ops.VendorInput = {
+const EMPTY: VendorDraft = {
   name: "",
   trade: "rcc",
   contactName: "",
@@ -157,8 +162,8 @@ const EMPTY: ops.VendorInput = {
 };
 
 function VendorDialog({ vendor, onClose }: { vendor: Vendor | null | "new"; onClose: () => void }) {
-  const run = useData((s) => s.run);
-  const [form, setForm] = React.useState<ops.VendorInput>(EMPTY);
+  const [busy, setBusy] = React.useState(false);
+  const [form, setForm] = React.useState<VendorDraft>(EMPTY);
   const [rupees, setRupees] = React.useState("");
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [error, setError] = React.useState<string | null>(null);
@@ -166,25 +171,33 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null | "new"; onCl
 
   React.useEffect(() => {
     if (vendor === null) return;
-    const base = vendor === "new" ? EMPTY : vendor;
-    setForm({ ...base });
+    const base: VendorDraft =
+      vendor === "new"
+        ? EMPTY
+        : {
+            name: vendor.name,
+            trade: vendor.trade,
+            contactName: vendor.contactName,
+            phone: vendor.phone,
+            email: vendor.email,
+            paymentTerms: vendor.paymentTerms,
+            contractValue: vendor.contractValue,
+          };
+    setForm(base);
     setRupees(base.contractValue ? String(paiseToRupees(base.contractValue)) : "");
     setErrors({});
     setError(null);
   }, [vendor]);
 
-  const set = <K extends keyof ops.VendorInput>(k: K, v: ops.VendorInput[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const set = <K extends keyof VendorDraft>(k: K, v: VendorDraft[K]) => setForm((f) => ({ ...f, [k]: v }));
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
     const amount = rupees.trim() === "" ? 0 : Number(rupees.replace(/,/g, ""));
     const input = { ...form, contractValue: Number.isFinite(amount) ? rupeesToPaise(amount) : -1 };
-    const result =
-      vendor === "new"
-        ? run((s, a) => ops.createVendor(s, a, input))
-        : vendor
-          ? run((s, a) => ops.updateVendor(s, a, vendor.id, input))
-          : { ok: true as const };
+    setBusy(true);
+    const result = vendor === null ? { ok: true as const } : await saveVendor(vendor === "new" ? null : vendor.id, input);
+    setBusy(false);
     if (result.ok) onClose();
     else {
       setErrors(result.fieldErrors);
@@ -213,7 +226,7 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null | "new"; onCl
                 ))}
               </NativeSelect>
             </Field>
-            <Field label="Contract value (₹)" htmlFor="v-value" error={errors.contractValue}>
+            <Field label="Contract value on this project (₹)" htmlFor="v-value" error={errors.contractValue}>
               <Input id="v-value" inputMode="decimal" value={rupees} onChange={(e) => setRupees(e.target.value)} placeholder="e.g. 2500000" aria-invalid={!!errors.contractValue} />
             </Field>
             <Field label="Contact person" htmlFor="v-contact">
@@ -234,7 +247,9 @@ function VendorDialog({ vendor, onClose }: { vendor: Vendor | null | "new"; onCl
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit">{vendor === "new" ? "Add vendor" : "Save"}</Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Saving…" : vendor === "new" ? "Add vendor" : "Save"}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

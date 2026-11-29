@@ -14,8 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import * as ops from "@/data/ops";
-import { useData } from "@/data/store";
+import { addRemark, useData } from "@/data/store";
 import { REMARK_KIND_LABELS, type Activity, type Remark } from "@/domain/types";
 import { formatDateTime } from "@/lib/dates";
 
@@ -29,7 +28,7 @@ export function RemarksDialog({
   activity: Activity | null;
   onOpenChange: (open: boolean) => void;
 }) {
-  const run = useData((s) => s.run);
+  const [busy, setBusy] = React.useState(false);
   const allRemarks = useData((s) => s.remarks);
   const [text, setText] = React.useState("");
   const [kind, setKind] = React.useState<Remark["kind"]>("note");
@@ -45,10 +44,12 @@ export function RemarksDialog({
     ? allRemarks.filter((r) => r.activityId === activity.id).sort((a, b) => b.at.localeCompare(a.at))
     : [];
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!activity) return;
-    const result = run((s, actor) => ops.addRemark(s, actor, { activityId: activity.id, text, kind }));
+    setBusy(true);
+    const result = await addRemark({ activityId: activity.id, text, kind });
+    setBusy(false);
     if (result.ok) {
       setText("");
       setError(null);
@@ -86,7 +87,9 @@ export function RemarksDialog({
           </Field>
           <FormError message={error} />
           <div className="flex justify-end">
-            <Button type="submit">Add remark</Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Saving…" : "Add remark"}
+            </Button>
           </div>
         </form>
 
