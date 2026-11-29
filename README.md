@@ -235,7 +235,11 @@ baseline dates kept when plans change, 100 % ⇔ completed with an actual end da
 
 Data lives in this browser's IndexedDB (`sitewatch` database). First visit loads the Foxsense demo data.
 
-## 10. Database (Supabase Postgres) — designed, not yet connected
+## 10. Database (Supabase Postgres) — live, app not yet connected
+
+**Live project:** `sitewatch` · ref `keenvgpzotmaegmxafcc` · region Mumbai (ap-south-1) · Free plan · Postgres 17.
+Applied: 3 migrations in `supabase/migrations/` + demo data `supabase/seed.sql` (idempotent).
+Supabase security advisor: **0 issues**. Vercel env vars `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` set (see `.env.example`).
 
 Migration: `supabase/migrations/20261129120000_initial_schema.sql` · Tests: `supabase/tests/rls_tests.sh` (35 role-by-role checks, all passing on Postgres 16).
 
