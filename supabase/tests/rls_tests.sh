@@ -1,0 +1,91 @@
+#!/bin/bash
+# Role-by-role checks of RLS + triggers. Needs a Postgres with 00_supabase_stub.sql and the migration applied.
+# Usage: PGHOST=/tmp PGPORT=5433 ./supabase/tests/rls_tests.sh
+P="psql -h /tmp -p 5433 -U postgres -d sw -tA -q"
+PM=11111111-1111-1111-1111-111111111111; AD=22222222-2222-2222-2222-222222222222
+SE=33333333-3333-3333-3333-333333333333; CO=44444444-4444-4444-4444-444444444444
+PR=aaaaaaaa-0000-0000-0000-000000000001; PR2=aaaaaaaa-0000-0000-0000-000000000002
+V1=bbbbbbbb-0000-0000-0000-000000000001; V2=bbbbbbbb-0000-0000-0000-000000000002
+pass=0; fail=0
+as() { local who=$1; shift; $P -c "begin; set local role authenticated; set local request.jwt.claim.sub='$who'; set local request.jwt.claim.role='authenticated'; $*; commit;" 2>&1; }
+ok()   { if [[ "$2" == "$3" ]]; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1 → got [$2] want [$3]"; fail=$((fail+1)); fi; }
+deny() { if [[ "$2" == *"ERROR"* ]]; then echo "PASS  $1  ($(echo "$2" | grep -o 'ERROR:.*' | head -1 | cut -c1-80))"; pass=$((pass+1)); else echo "FAIL  $1 → was allowed: [$2]"; fail=$((fail+1)); fi; }
+
+# ---------- seed as superuser (like the service role) ----------
+$P <<SQL
+insert into auth.users (id,email,raw_user_meta_data) values
+ ('$PM','pm@fx.in','{"full_name":"Founder Office"}'),('$AD','admin@fx.in','{"full_name":"Admin"}'),
+ ('$SE','se@fx.in','{"full_name":"Site Engineer"}'),('$CO','smc@fx.in','{"full_name":"SMC Contractor"}');
+insert into vendors (id,name,trade) values ('$V1','Shree Mahalakshmi and Co.','rcc'),('$V2','Aqua Line Plumbing','plumbing');
+insert into projects (id,code,name,baseline_start,baseline_end) values
+ ('$PR','FX-VNP','Foxsense Commercial Building','2026-06-21','2027-09-30'),('$PR2','OTHER','Other site','2027-01-01','2027-12-31');
+insert into project_members values ('$PR','$PM','pm',null),('$PR','$AD','admin',null),('$PR','$SE','site_engineer',null),('$PR','$CO','contractor','$V1');
+insert into phases (id,project_id,name,kind) values ('cccccccc-0000-0000-0000-000000000001','$PR','Stilt Floor','floor');
+insert into activities (id,project_id,phase_id,name,trade,planned_start,planned_end,vendor_id,engineer_id) values
+ ('dddddddd-0000-0000-0000-000000000001','$PR','cccccccc-0000-0000-0000-000000000001','Column RCC','rcc','2026-11-01','2026-11-20','$V1','$SE'),
+ ('dddddddd-0000-0000-0000-000000000002','$PR','cccccccc-0000-0000-0000-000000000001','Plumbing conduits','plumbing','2026-11-10','2026-11-30','$V2',null);
+insert into work_orders (id,project_id,vendor_id,number,title,contract_value_paise) values
+ ('eeeeeeee-0000-0000-0000-000000000001','$PR','$V1','WO-1','Civil works',4200000000),('eeeeeeee-0000-0000-0000-000000000002','$PR','$V2','WO-2','Plumbing',380000000);
+insert into payment_milestones (project_id,work_order_id,label,amount_paise,trigger_activity_id) values
+ ('$PR','eeeeeeee-0000-0000-0000-000000000001','40% on stilt columns',1680000000,'dddddddd-0000-0000-0000-000000000001');
+insert into boq_items (id,project_id,code,description,trade,unit,baseline_qty,baseline_rate_paise,current_qty,current_rate_paise,activity_id) values
+ ('ffffffff-0000-0000-0000-000000000001','$PR','B-1','RCC M25','rcc','m3',100,850000,100,850000,'dddddddd-0000-0000-0000-000000000001');
+insert into materials (id,name,unit,category) values ('99999999-0000-0000-0000-000000000001','OPC 53 cement','bag','cement');
+insert into project_materials values ('$PR','99999999-0000-0000-0000-000000000001',200);
+insert into equipment (project_id,name,equipment_type,ownership,rate_paise,rate_unit) values ('$PR','JCB 3DX','excavator','rented',350000,'day');
+insert into warranty_items (id,project_id,vendor_id,title,raised_by) values ('77777777-0000-0000-0000-000000000001','$PR','$V1','Slab crack, 1st floor','$SE');
+insert into documents (id,project_id,category,title) values ('66666666-0000-0000-0000-000000000001','$PR','permit','Fire NOC');
+SQL
+echo "== Profiles auto-created from sign-ups"
+ok "4 profiles created by auth trigger" "$($P -c "select count(*) from profiles")" "4"
+
+echo "== Seeing data (PRD §6 scopes)"
+ok "PM sees all activities"            "$(as $PM 'select count(*) from activities')" "2"
+ok "Site Engineer sees only assigned"   "$(as $SE "select string_agg(name,'|') from activities")" "Column RCC"
+ok "Contractor sees only own vendor"    "$(as $CO "select string_agg(name,'|') from activities")" "Column RCC"
+ok "Contractor can't see equipment"     "$(as $CO 'select count(*) from equipment')" "0"
+ok "SE can see equipment register"      "$(as $SE 'select count(*) from equipment')" "1"
+ok "Contractor sees only own vendor"    "$(as $CO "select string_agg(name,'|') from vendors")" "Shree Mahalakshmi and Co."
+ok "Contractor sees own payment milestones" "$(as $CO 'select count(*) from payment_milestones')" "1"
+ok "SE can't see payment milestones"    "$(as $SE 'select count(*) from payment_milestones')" "0"
+ok "Nobody sees another project"        "$(as $PM "select count(*) from projects where id='$PR2'")" "0"
+
+echo "== Updating progress (FR-1.4)"
+ok "SE updates own activity progress"   "$(as $SE "update activities set progress=60 where id='dddddddd-0000-0000-0000-000000000001' returning status")" "in_progress"
+deny "SE can't change planned dates"    "$(as $SE "update activities set planned_end='2027-01-01' where id='dddddddd-0000-0000-0000-000000000001'")"
+ok "SE can't touch others' activities"  "$(as $SE "with u as (update activities set progress=10 where id='dddddddd-0000-0000-0000-000000000002' returning 1) select count(*) from u")" "0"
+deny "Even PM can't edit baseline"      "$(as $PM "update activities set baseline_end='2027-01-01' where id='dddddddd-0000-0000-0000-000000000001'")"
+ok "PM can re-plan (current) dates"     "$(as $PM "update activities set planned_end='2026-11-25' where id='dddddddd-0000-0000-0000-000000000001' returning baseline_end")" "2026-11-20"
+
+echo "== Completion → payment milestone auto-Due (FR-14.2)"
+ok "100% marks completed + actual end"  "$(as $SE "update activities set progress=100 where id='dddddddd-0000-0000-0000-000000000001' returning status||','||(actual_end is not null)")" "completed,true"
+ok "Milestone flipped to due"           "$($P -c "select status from payment_milestones")" "due"
+ok "PM notified"                        "$($P -c "select count(*) from notifications where user_id='$PM' and kind='payment_due'")" "1"
+
+echo "== Indents & approvals (FR-3.2, 3.3)"
+ok "SE raises indent on own activity"   "$(as $SE "insert into material_indents (id,project_id,activity_id,material_id,qty,required_by) values ('55555555-0000-0000-0000-000000000001','$PR','dddddddd-0000-0000-0000-000000000001','99999999-0000-0000-0000-000000000001',150,'2026-12-05') returning status")" "submitted"
+deny "SE can't indent on others' activity" "$(as $SE "insert into material_indents (project_id,activity_id,material_id,qty,required_by) values ('$PR','dddddddd-0000-0000-0000-000000000002','99999999-0000-0000-0000-000000000001',1,'2026-12-05')")"
+deny "Admin can't approve (PM only)"    "$(as $AD "update material_indents set status='approved' where id='55555555-0000-0000-0000-000000000001'")"
+ok "PM approves; decider stamped"       "$(as $PM "update material_indents set status='approved' where id='55555555-0000-0000-0000-000000000001' returning (decided_by='$PM')::text")" "true"
+ok "SE logs receipt; stock = 150"       "$(as $SE "insert into material_movements (project_id,material_id,type,qty,indent_id,supplier) values ('$PR','99999999-0000-0000-0000-000000000001','receipt',150,'55555555-0000-0000-0000-000000000001','Ultratech dealer')" ; $P -c "select on_hand||','||is_low from material_stock")" "150.000,true"
+
+echo "== Invoices (FR-2.3)"
+ok "Contractor submits own invoice"     "$(as $CO "insert into invoices (project_id,vendor_id,work_order_id,invoice_number,invoice_date,amount_paise) values ('$PR','$V1','eeeeeeee-0000-0000-0000-000000000001','SMC/101','2026-11-28',50000000) returning status")" "submitted"
+deny "Contractor can't bill other vendor" "$(as $CO "insert into invoices (project_id,vendor_id,work_order_id,invoice_number,invoice_date,amount_paise) values ('$PR','$V2','eeeeeeee-0000-0000-0000-000000000002','X/1','2026-11-28',100)")"
+deny "Contractor can't self-approve"    "$(as $CO "insert into invoices (project_id,vendor_id,work_order_id,invoice_number,invoice_date,amount_paise,status) values ('$PR','$V1','eeeeeeee-0000-0000-0000-000000000001','SMC/102','2026-11-28',100,'approved')")"
+
+echo "== Warranty (FR-15.2)"
+ok "Contractor acknowledges own item"   "$(as $CO "update warranty_items set status='acknowledged', vendor_response='Team visiting Monday' returning (acknowledged_at is not null)::text")" "true"
+deny "Contractor can't change the title" "$(as $CO "update warranty_items set title='Nothing wrong'")"
+
+echo "== Documents, audit, storage"
+ok "Re-uploads auto-version (FR-13.4)"  "$(as $PM "insert into document_versions (project_id,document_id,storage_path,file_name) values ('$PR','66666666-0000-0000-0000-000000000001','$PR/doc/a.pdf','noc.pdf'),('$PR','66666666-0000-0000-0000-000000000001','$PR/doc/b.pdf','noc-v2.pdf')"; $P -c "select current_version from documents")" "2"
+ok "Audit captured SE progress change"  "$($P -c "select array_to_string(array(select unnest(changed_fields) order by 1),',') from audit_log where table_name='activities' and actor_id='$SE' order by id limit 1")" "actual_start,progress,status"
+deny "Nobody can edit the audit log"    "$(as $PM "delete from audit_log")"
+ok "Member uploads to own project path" "$(as $SE "insert into storage.objects (bucket_id,name) values ('project-files','$PR/activity/p1.jpg') returning 1")" "1"
+deny "Upload to another project blocked" "$(as $SE "insert into storage.objects (bucket_id,name) values ('project-files','$PR2/activity/p1.jpg')")"
+deny "Anonymous can read nothing"       "$($P -c "begin; set local role anon; select count(*) from activities; commit;" 2>&1)"
+
+echo "== Reporting views"
+ok "Phase progress view (weighted)"     "$(as $PM 'select weighted_progress from phase_progress')" "$($P -c "select round(sum(progress*(planned_end-planned_start+1))/sum(planned_end-planned_start+1),1) from activities")"
+echo; echo "RESULT: $pass passed, $fail failed"

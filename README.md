@@ -235,7 +235,28 @@ baseline dates kept when plans change, 100 % ⇔ completed with an actual end da
 
 Data lives in this browser's IndexedDB (`sitewatch` database). First visit loads the Foxsense demo data.
 
-## 10. Role-based access (how it works)
+## 10. Database (Supabase Postgres) — designed, not yet connected
+
+Migration: `supabase/migrations/20261129120000_initial_schema.sql` · Tests: `supabase/tests/rls_tests.sh` (35 role-by-role checks, all passing on Postgres 16).
+
+| Area | Tables |
+|---|---|
+| People & access | `profiles`, `projects`, `project_members` (role + vendor for contractors) |
+| Schedule | `phases`, `activities` (baseline / planned / actual), `activity_remarks`, `attachments` |
+| Vendors & money | `vendors` (company-wide), `work_orders`, `work_order_activities`, `vendor_ratings`, `boq_items`, `invoices`, `payment_milestones`, `payments` |
+| Materials | `materials`, `project_materials` (reorder level), `material_indents`, `material_movements` (stock ledger) |
+| Site | `site_diary_entries`, `diary_labour`, `equipment`, `equipment_usage` |
+| Scope changes | `change_orders`, `change_order_boq_lines`, `change_order_schedule_lines` |
+| Records | `documents`, `document_versions`, `permits`, `dlp_terms`, `warranty_items` |
+| System | `notifications`, `notification_recipients`, `audit_log` |
+| Views | `phase_progress`, `material_stock`, `boq_actuals`, `vendor_balances` |
+
+Enforced in the database (not just the app): PRD §6 visibility via Row Level Security; site roles may only change
+actual dates/progress on their own activities; baselines immutable (change orders only); approvals PM-only;
+milestones auto-flip to **Due** when their activity/phase completes (+ PM notification); document re-uploads
+auto-version; every insert/update/delete written to `audit_log`; private `project-files` storage bucket scoped by project.
+
+## 11. Role-based access (how it works)
 
 The PRD §6 matrix lives in **`src/domain/permissions.ts`** — the single source of truth.
 
@@ -254,7 +275,7 @@ Building blocks:
 - Sidebar is filtered per role; switching user jumps to that role's home page.
 - `/admin` renders the live matrix, generated from the policy.
 
-## 11. Decision log
+## 12. Decision log
 
 | Date | Decision | Reason |
 |---|---|---|
@@ -275,5 +296,8 @@ Building blocks:
 | 19-Nov-26 | All writes go through pure functions in `src/data/ops.ts` (permission check → validate → normalise → audit) | One tested path; identical rules can run on a server later |
 | 19-Nov-26 | Site roles editing "own activities" may change only actual start/end and % (FR-1.4) | Plans, vendors and names stay under PM control |
 | 19-Nov-26 | Native `<select>` and `<input type="date">` in forms | Fastest, most familiar controls on phones (NFR-7); no extra dependencies |
+| 29-Nov-26 | **Supabase Postgres (Mumbai) + Drizzle + Next.js server actions on Vercel bom1** | Relational data, RLS, auth, storage in one service; India data residency |
+| 29-Nov-26 | Stock as a movement ledger; money in paise; composite FKs keep rows inside one project | Auditable stock, exact money, no cross-project leaks |
+| 29-Nov-26 | Contractors may submit invoices; contractors *request* change orders, PM approves | Resolves PRD gaps between FR-2.3/FR-12.1 and §6 |
 | 23-Nov-26 | Production domain `sitewatch-foxsense.vercel.app`; Vercel Authentication limited to previews | Public, memorable link for the site team; test builds stay private |
 | 19-Nov-26 | Demo "today" for seeded actuals is 19-Nov-26; delays are computed against the real current date | Demo data stays realistic as time passes |
