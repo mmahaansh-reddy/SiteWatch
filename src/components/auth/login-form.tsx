@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Mail } from "lucide-react";
+import { ArrowLeft, Mail, MailCheck } from "lucide-react";
 
 import { Field, FormError } from "@/components/common/field";
 import { Button } from "@/components/ui/button";
@@ -21,13 +21,14 @@ export function LoginForm() {
   const [email, setEmail] = React.useState("");
   const [code, setCode] = React.useState("");
   const [step, setStep] = React.useState<"email" | "sent">("email");
+  const [showCode, setShowCode] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(
     params.get("error") === "link" ? "That sign-in link has expired or was opened in another browser. Request a new one." : null,
   );
 
   async function sendLink(e: React.FormEvent) {
-    e.preventDefault();
+    e.preventDefault?.();
     const value = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
       setError("Enter a valid email address.");
@@ -68,7 +69,7 @@ export function LoginForm() {
         <CardDescription>
           {step === "email"
             ? "We'll email you a sign-in link. No password needed."
-            : `We sent a sign-in link to ${email.trim()}. Open it on this device.`}
+            : `We sent a sign-in link to ${email.trim()}.`}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -92,35 +93,63 @@ export function LoginForm() {
             </Button>
           </form>
         ) : (
-          <form onSubmit={verifyCode} className="grid gap-4" noValidate>
-            <Field label="Or enter the 6-digit code" htmlFor="login-code" hint="Only if your email shows a code.">
-              <Input
-                id="login-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                placeholder="123456"
-                className="text-center text-lg tracking-[0.4em]"
-              />
-            </Field>
-            <FormError message={error} />
-            <Button type="submit" size="touch" disabled={busy || code.length !== 6}>
-              {busy ? "Checking…" : "Sign in with code"}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => {
-                setStep("email");
-                setCode("");
-                setError(null);
-              }}
-            >
-              <ArrowLeft aria-hidden /> Use a different email
-            </Button>
-          </form>
+          <div className="grid gap-4">
+            <div className="bg-muted/60 flex items-start gap-3 rounded-lg p-3 text-sm">
+              <MailCheck className="text-primary mt-0.5 size-5 shrink-0" aria-hidden />
+              <p>
+                Open the email and tap <span className="font-medium">the sign-in link</span>. Use this same
+                device and browser — you&apos;ll be signed in automatically. The link works once.
+              </p>
+            </div>
+
+            {showCode ? (
+              <form onSubmit={verifyCode} className="grid gap-3" noValidate>
+                <Field label="6-digit code from the email" htmlFor="login-code">
+                  <Input
+                    id="login-code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    maxLength={6}
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                    placeholder="123456"
+                    className="text-center text-lg tracking-[0.4em]"
+                  />
+                </Field>
+                <FormError message={error} />
+                <Button type="submit" disabled={busy || code.length !== 6}>
+                  {busy ? "Checking…" : "Sign in with code"}
+                </Button>
+              </form>
+            ) : (
+              <>
+                <FormError message={error} />
+                <Button type="button" variant="link" className="h-auto justify-start px-0 text-sm" onClick={() => setShowCode(true)}>
+                  My email has a 6-digit code instead
+                </Button>
+              </>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={(e) => void sendLink(e as unknown as React.FormEvent)}>
+                Resend email
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setStep("email");
+                  setShowCode(false);
+                  setCode("");
+                  setError(null);
+                }}
+              >
+                <ArrowLeft aria-hidden /> Use a different email
+              </Button>
+            </div>
+          </div>
         )}
       </CardContent>
     </Card>
