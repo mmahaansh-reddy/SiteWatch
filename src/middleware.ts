@@ -10,6 +10,16 @@ const PUBLIC_PATHS = ["/login", "/auth"];
  * visitors to /login. Data access is still enforced by RLS in the database.
  */
 export async function middleware(request: NextRequest) {
+  // A sign-in code can arrive on any page (e.g. Supabase falls back to the Site URL).
+  // Hand it to the callback route, which exchanges it for a session.
+  const code = request.nextUrl.searchParams.get("code");
+  if (code && !request.nextUrl.pathname.startsWith("/auth/")) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/auth/callback";
+    url.search = `?code=${encodeURIComponent(code)}&next=${encodeURIComponent(request.nextUrl.pathname)}`;
+    return NextResponse.redirect(url);
+  }
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(SUPABASE_URL, SUPABASE_KEY, {
