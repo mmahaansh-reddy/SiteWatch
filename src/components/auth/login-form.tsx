@@ -12,7 +12,7 @@ import { SIGN_IN_METHOD } from "@/lib/auth-config";
 import { supabase } from "@/lib/supabase/client";
 
 const CODE_LENGTH = 6;
-const RESEND_SECONDS = 60;
+const RESEND_SECONDS = 30;
 
 /** Passwordless sign-in: a 6-digit emailed code (target) or, temporarily, an emailed link. See auth-config.ts. */
 export function LoginForm() {
@@ -58,7 +58,10 @@ export function LoginForm() {
     });
     setBusy(false);
     if (error) {
-      setError(sendErrorMessage(error));
+      setError(sendErrorMessage(error, linkMode));
+      // Per-address limit: Supabase says how long to wait — count it down on the button.
+      const wait = retryAfterSeconds(error.message);
+      if (wait) setCooldown(wait);
       return;
     }
     setStep("code");
@@ -184,12 +187,29 @@ function safeNext(next: string | null): string {
   return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
 }
 
-function sendErrorMessage(error: { message: string; code?: string; status?: number }): string {
+/** "For security purposes, you can only request this after 23 seconds." → 23 */
+function retryAfterSeconds(message: string): number | null {
+  const m = message.match(/after (\d+) seconds?/i);
+  return m ? Number(m[1]) : null;
+}
+
+function sendErrorMessage(error: { message: string; code?: string; status?: number }, linkMode: boolean): string {
+  const what = linkMode ? "link" : "code";
   if (error.code === "email_address_not_authorized") {
     return "SiteWatch can't email this address yet. Ask your Admin to finish the email setup.";
   }
-  if (error.code === "over_email_send_rate_limit" || error.status === 429) {
-    return "Too many codes requested. Wait a minute and try again.";
+  // 1. Same address asked again too soon (default 60 s, set in Supabase → Auth → Rate Limits).
+  const wait = retryAfterSeconds(error.message ?? "");
+  if (wait) {
+    return `A sign-in ${what} was just sent to this address. Check your inbox, or request a new one in ${wait} second${wait === 1 ? "" : "s"}.`;
   }
-  return error.message || "Couldn't send the code. Try again.";
+  // 2. Project-wide hourly email cap (built-in email sender: ~2 per hour, for everyone combined).
+  if (error.code === "over_email_send_rate_limit" || /email rate limit/i.test(error.message ?? "")) {
+    return `SiteWatch has reached its hourly limit for sign-in emails. Try again later — if you already received a ${what} in the last hour, it may still work.`;
+  }
+  // 3. Too many requests from this network.
+  if (error.status === 429 || error.code === "over_request_rate_limit") {
+    return "Too many sign-in attempts from this network. Wait a few minutes and try again.";
+  }
+  return error.message || `Couldn't send the ${what}. Try again.`;
 }
