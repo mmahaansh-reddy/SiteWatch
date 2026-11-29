@@ -358,13 +358,13 @@ function UpcomingTab() {
       </div>
       <Card className="gap-2 py-4">
         <CardContent>
-          <div className="flex h-40 items-end gap-2">
+          <div className="flex h-44 items-stretch gap-2">
             {flow.map((m) => {
               const total = m.dueNow + m.projected;
               return (
-                <div key={m.month} className="flex flex-1 flex-col items-center gap-1">
+                <div key={m.month} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
                   <span className="text-muted-foreground text-[11px] tabular-nums">{total ? compactINR(total) : ""}</span>
-                  <div className="flex w-full max-w-16 flex-col justify-end" style={{ height: `${(total / peak) * 100}%`, minHeight: total ? 4 : 1 }}>
+                  <div className="flex w-full max-w-16 flex-col justify-end" style={{ height: `${(total / peak) * 75}%`, minHeight: total ? 4 : 1 }}>
                     <div className="bg-primary/40 w-full rounded-t-sm" style={{ height: `${total ? (m.projected / total) * 100 : 0}%` }} title={`Projected ${formatINR(m.projected)}`} />
                     <div className="bg-primary w-full" style={{ height: `${total ? (m.dueNow / total) * 100 : 0}%` }} title={`Due now ${formatINR(m.dueNow)}`} />
                   </div>

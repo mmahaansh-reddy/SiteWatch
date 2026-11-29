@@ -70,13 +70,13 @@ export function pct(v: number | null): string {
 /** Budget utilisation bar: amber at the alert threshold, red at 100 %. */
 export function UtilBar({ value, threshold }: { value: number | null; threshold: number }) {
   const v = value ?? 0;
-  const tone = v >= 100 ? "bg-red-500" : v >= threshold ? "bg-amber-500" : "bg-emerald-500";
+  const tone = v > 100 ? "bg-red-500" : v >= threshold ? "bg-amber-500" : "bg-emerald-500";
   return (
     <div className="flex items-center gap-2">
       <div className="bg-muted h-2 w-24 overflow-hidden rounded-full" role="progressbar" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100}>
         <div className={`h-full ${tone}`} style={{ width: `${Math.min(100, v)}%` }} />
       </div>
-      <span className={`text-xs tabular-nums ${v >= threshold ? "text-destructive font-medium" : "text-muted-foreground"}`}>{pct(value)}</span>
+      <span className={`text-xs tabular-nums ${v > 100 ? "text-destructive font-medium" : v >= threshold ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>{pct(value)}</span>
     </div>
   );
 }
