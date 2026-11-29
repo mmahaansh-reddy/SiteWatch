@@ -8,6 +8,47 @@ import { supabase } from "@/lib/supabase/client";
 import { useSession, type Membership, type ProjectSummary } from "@/stores/session";
 
 /**
+ * Profile, memberships and projects for the signed-in user. Exported so screens that
+ * create a project can refresh the session.
+ */
+export async function loadSession(isCancelled: () => boolean = () => false) {
+  const sb = supabase();
+  const {
+    data: { user },
+  } = await sb.auth.getUser();
+  if (isCancelled()) return;
+  if (!user) {
+    useSession.getState().clear();
+    return;
+  }
+  const [profile, memberships, projects] = await Promise.all([
+    sb.from("profiles").select("id, full_name, email, is_platform_admin").eq("id", user.id).maybeSingle(),
+    sb.from("project_members").select("project_id, role, vendor_id").eq("user_id", user.id),
+    sb.from("projects").select("id, name, location").eq("is_archived", false).order("created_at"),
+  ]);
+  if (isCancelled()) return;
+  const error = profile.error ?? memberships.error ?? projects.error;
+  if (error) {
+    useSession.getState().setStatus("error", error.message);
+    return;
+  }
+  useSession.getState().setLoaded({
+    profile: {
+      id: user.id,
+      name: profile.data?.full_name ?? user.email ?? "User",
+      email: profile.data?.email ?? user.email ?? null,
+      isPlatformAdmin: profile.data?.is_platform_admin ?? false,
+    },
+    memberships: (memberships.data ?? []).map(
+      (m): Membership => ({ projectId: m.project_id, role: m.role, vendorId: m.vendor_id }),
+    ),
+    projects: (projects.data ?? []).map(
+      (p): ProjectSummary => ({ id: p.id, name: p.name, location: p.location }),
+    ),
+  });
+}
+
+/**
  * Loads the signed-in user's profile, project roles and projects from Supabase, keeps them
  * in sync with auth changes, and (re)loads project data when the current project changes.
  */
@@ -18,42 +59,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     const sb = supabase();
     let cancelled = false;
-
-    async function load() {
-      const {
-        data: { user },
-      } = await sb.auth.getUser();
-      if (cancelled) return;
-      if (!user) {
-        useSession.getState().clear();
-        return;
-      }
-      const [profile, memberships, projects] = await Promise.all([
-        sb.from("profiles").select("id, full_name, email, is_platform_admin").eq("id", user.id).maybeSingle(),
-        sb.from("project_members").select("project_id, role, vendor_id").eq("user_id", user.id),
-        sb.from("projects").select("id, name, location").eq("is_archived", false).order("created_at"),
-      ]);
-      if (cancelled) return;
-      const error = profile.error ?? memberships.error ?? projects.error;
-      if (error) {
-        useSession.getState().setStatus("error", error.message);
-        return;
-      }
-      useSession.getState().setLoaded({
-        profile: {
-          id: user.id,
-          name: profile.data?.full_name ?? user.email ?? "User",
-          email: profile.data?.email ?? user.email ?? null,
-          isPlatformAdmin: profile.data?.is_platform_admin ?? false,
-        },
-        memberships: (memberships.data ?? []).map(
-          (m): Membership => ({ projectId: m.project_id, role: m.role, vendorId: m.vendor_id }),
-        ),
-        projects: (projects.data ?? []).map(
-          (p): ProjectSummary => ({ id: p.id, name: p.name, location: p.location }),
-        ),
-      });
-    }
+    const load = () => loadSession(() => cancelled);
 
     void load();
     const { data: sub } = sb.auth.onAuthStateChange((event) => {

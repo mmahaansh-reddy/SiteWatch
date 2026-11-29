@@ -1,7 +1,11 @@
 "use client";
 
+import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Building2, ChevronsUpDown, LogOut, ShieldCheck } from "lucide-react";
+import { Building2, ChevronsUpDown, LogOut, Plus, ShieldCheck } from "lucide-react";
+
+import { CreateProjectCard } from "@/components/admin/project-form";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -25,33 +29,51 @@ export function ProjectSwitcher() {
   const project = useCurrentProject();
   const projects = useSession((s) => s.projects);
   const setCurrentProject = useSession((s) => s.setCurrentProject);
+  const isPlatformAdmin = useSession((s) => s.profile?.isPlatformAdmin ?? false);
+  const [creating, setCreating] = React.useState(false);
 
   if (!hydrated) return <div className="bg-muted h-6 w-48 animate-pulse rounded" aria-hidden />;
   if (!project) return <span className="text-muted-foreground px-2 text-sm">No project</span>;
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="max-w-[60vw] justify-start gap-2 px-2">
-          <Building2 className="text-muted-foreground size-4" aria-hidden />
-          <span className="truncate">{project.name}</span>
-          {projects.length > 1 ? <ChevronsUpDown className="text-muted-foreground size-3.5" aria-hidden /> : null}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72">
-        <DropdownMenuLabel>Projects</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={project.id} onValueChange={setCurrentProject}>
-          {projects.map((p) => (
-            <DropdownMenuRadioItem key={p.id} value={p.id}>
-              <div className="flex flex-col">
-                <span>{p.name}</span>
-                {p.location ? <span className="text-muted-foreground text-xs">{p.location}</span> : null}
-              </div>
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" className="max-w-[60vw] justify-start gap-2 px-2">
+            <Building2 className="text-muted-foreground size-4" aria-hidden />
+            <span className="truncate">{project.name}</span>
+            {projects.length > 1 || isPlatformAdmin ? <ChevronsUpDown className="text-muted-foreground size-3.5" aria-hidden /> : null}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-72">
+          <DropdownMenuLabel>Projects</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={project.id} onValueChange={setCurrentProject}>
+            {projects.map((p) => (
+              <DropdownMenuRadioItem key={p.id} value={p.id}>
+                <div className="flex flex-col">
+                  <span>{p.name}</span>
+                  {p.location ? <span className="text-muted-foreground text-xs">{p.location}</span> : null}
+                </div>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          {isPlatformAdmin ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => setCreating(true)}>
+                <Plus /> New project
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Dialog open={creating} onOpenChange={setCreating}>
+        <DialogContent className="max-h-[92dvh] overflow-y-auto border-0 bg-transparent p-0 shadow-none sm:max-w-2xl">
+          <DialogTitle className="sr-only">New project</DialogTitle>
+          <CreateProjectCard onDone={() => setCreating(false)} />
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

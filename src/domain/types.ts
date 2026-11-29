@@ -8,6 +8,8 @@ export type ISODateTime = string;
 
 export interface Project {
   id: string;
+  /** Short unique code, e.g. FX-VNP. */
+  code?: string;
   name: string;
   location: string;
   client: string;

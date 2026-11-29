@@ -9,6 +9,7 @@ type T<N extends keyof Database["public"]["Tables"]> = Database["public"]["Table
 export function projectFromRow(r: T<"projects">): Project {
   return {
     id: r.id,
+    code: r.code,
     name: r.name,
     location: r.location ?? "",
     client: r.client_name ?? "",

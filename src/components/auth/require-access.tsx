@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Lock, UserRoundX } from "lucide-react";
 
+import { CreateProjectCard } from "@/components/admin/project-form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { MODULE_LABELS, ROLE_LABELS, homeFor, type PermissionModule } from "@/domain/permissions";
@@ -22,9 +23,12 @@ export function RequireAccess({
   const status = useSession((s) => s.status);
   const error = useSession((s) => s.error);
   const { can, user } = usePermissions();
+  const projectCount = useSession((s) => s.projects.length);
 
   if (status === "error") return <Notice title="Couldn't load your account" text={error ?? "Please refresh the page."} />;
   if (!hydrated) return <PageSkeleton />;
+  // First run: a platform admin with no projects sets one up before anything else.
+  if (user.isPlatformAdmin && projectCount === 0) return <CreateProjectCard />;
   if (!user.hasAccess) return <NoProjectAccess email={user.email} />;
   if (!can(module, "view")) return <NoAccess module={module} roleLabel={ROLE_LABELS[user.role]} home={homeFor(user.role)} />;
   return <>{children}</>;

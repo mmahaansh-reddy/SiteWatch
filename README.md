@@ -324,6 +324,7 @@ Building blocks:
 | 29-Nov-26 | **Supabase Postgres (Mumbai) + Drizzle + Next.js server actions on Vercel bom1** | Relational data, RLS, auth, storage in one service; India data residency |
 | 29-Nov-26 | Stock as a movement ledger; money in paise; composite FKs keep rows inside one project | Auditable stock, exact money, no cross-project leaks |
 | 29-Nov-26 | Contractors may submit invoices; contractors *request* change orders, PM approves | Resolves PRD gaps between FR-2.3/FR-12.1 and §6 |
+| 30-Nov-26 | **Demo data removed from the live database** at the owner's request; a platform admin with no projects now gets a **Create project** screen (and "New project" in the project switcher); project details & thresholds editable in Users & Audit. `supabase/seed.sql` stays in the repo for local/dev databases only | Real data is entered/imported by the team from here on |
 | 30-Nov-26 | Invoice/milestone "paid" status only ever comes from a recorded payment (database trigger); overpayment and wrong-vendor payments are rejected | Money states can't drift from the payment ledger |
 | 30-Nov-26 | Budget counts approved invoices excl. tax; vendor balances include tax | Budget compares like with like (BOQ rates are ex-GST); balances match what is actually paid |
 | 30-Nov-26 | Site Engineers may submit invoices (PRD FR-2.3) — added "request" on Budget for SE and Contractor (own) | §6 matrix said "view only"; FR-2.3 explicitly has site submitting bills |
