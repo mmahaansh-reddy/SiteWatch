@@ -6,6 +6,7 @@ import { AlertTriangle, ClipboardCheck, Gauge, TrendingDown, Wallet } from "luci
 import { DataTools } from "@/components/admin/data-tools";
 import { ChangeOrderSummaryCard } from "@/components/change-orders/co-summary-card";
 import { DiaryStatusCard } from "@/components/diary/diary-status-card";
+import { MoneySummaryCard } from "@/components/money/money-summary-card";
 import { DataReady } from "@/components/common/data-ready";
 import { ProgressBar } from "@/components/common/status-badge";
 import { PageHeader } from "@/components/layout/page-header";
@@ -13,9 +14,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useChangeOrders } from "@/data/change-orders";
+import { useMoney } from "@/data/money";
+import { actualByItem, projectTotal, budgetLine } from "@/domain/budget";
+import { useMoneyData } from "@/hooks/use-module-data";
 import { useData } from "@/data/store";
 import { displayStatus, projectedFinish, slipDays, weightedProgress } from "@/domain/schedule";
 import { diffDays, formatDate, todayISO } from "@/lib/dates";
+import { formatINR } from "@/lib/money";
 import { useSession } from "@/stores/session";
 
 export function DashboardView() {
@@ -49,6 +54,16 @@ function DashboardInner() {
     .sort((x, y) => y.slip - x.slip);
   const vendorName = (id: string | null) => vendors.find((v) => v.id === id)?.name ?? "Unassigned";
   const coPending = useChangeOrders((s) => s.orders.filter((o) => o.status === "submitted").length);
+  useMoneyData();
+  const money = useMoney((s) => s);
+  const invPending = money.invoices.filter((i) => i.status === "submitted").length;
+  const msDue = money.milestones.filter((m) => m.status === "due").length;
+  const pendingTotal = coPending + invPending + msDue;
+  const spend = actualByItem(money.invoices);
+  const budget = projectTotal(
+    money.boq.map((b) => budgetLine(b, spend.get(b.id) ?? 0, project?.settings.budgetAlertPct ?? 90)),
+    money.invoices.filter((i) => !i.boqItemId && ["approved", "partially_paid", "paid"].includes(i.status)).reduce((s, i) => s + i.amount, 0),
+  );
 
   const kpis = [
     { label: "Overall completion", icon: Gauge, value: `${overall}%`, hint: "Weighted by activity duration" },
@@ -59,13 +74,21 @@ function DashboardInner() {
       hint: finish ? `Projected handover ${formatDate(finish)}` : "No activities yet",
       tone: behind > 0 ? "bad" : undefined,
     },
-    { label: "Budget utilised", icon: Wallet, value: "—", hint: "Arrives with Budget & BOQ (T9)" },
+    {
+      label: "Budget utilised",
+      icon: Wallet,
+      value: budget.utilisedPct === null ? "—" : `${budget.utilisedPct.toFixed(1)}%`,
+      hint: budget.budget ? `${formatINR(budget.actual)} of ${formatINR(budget.budget)}` : "Load the BOQ to track spend",
+      tone: (budget.utilisedPct ?? 0) >= (project?.settings.budgetAlertPct ?? 90) ? "bad" : undefined,
+    },
     {
       label: "Pending approvals",
       icon: ClipboardCheck,
-      value: String(coPending),
-      hint: coPending ? "Change orders waiting for the PM" : "Change orders (indents & invoices arrive later)",
-      tone: coPending > 0 ? "bad" : undefined,
+      value: String(pendingTotal),
+      hint: pendingTotal
+        ? [invPending && `${invPending} invoice(s)`, msDue && `${msDue} milestone(s) due`, coPending && `${coPending} change order(s)`].filter(Boolean).join(" · ")
+        : "Nothing waiting for the PM",
+      tone: pendingTotal > 0 ? "bad" : undefined,
     },
   ] as const;
 
@@ -169,7 +192,8 @@ function DashboardInner() {
         </Card>
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        <MoneySummaryCard />
         <DiaryStatusCard />
         <ChangeOrderSummaryCard />
       </div>

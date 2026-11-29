@@ -9,6 +9,7 @@ import {
   ListChecks,
   type LucideIcon,
   PackagePlus,
+  Receipt,
   ShieldAlert,
   Wallet,
   Wrench,
@@ -50,6 +51,7 @@ const SITE_ACTIONS: SiteAction[] = [
   { label: "Equipment usage", icon: Wrench, module: "equipment", action: "log", task: "T12" },
   { label: "Log defect", icon: ShieldAlert, module: "warranty", action: "log", task: "T15" },
   { label: "Respond to defect", icon: ShieldAlert, module: "warranty", action: "respond", task: "T15" },
+  { label: "Submit invoice", icon: Receipt, module: "budget", action: "request", task: "live", href: "/budget#invoices" },
   { label: "Request change", icon: FileDiff, module: "change_orders", action: "request", task: "live", href: "/change-orders" },
 ];
 
@@ -58,7 +60,7 @@ const VIEW_LINKS: { label: string; icon: LucideIcon; module: PermissionModule; h
   { label: "Site diary", icon: BookOpen, module: "diary", href: "/diary" },
   { label: "Change orders", icon: FileDiff, module: "change_orders", href: "/change-orders" },
   { label: "My payments", icon: Wallet, module: "payments", href: "/payments" },
-  { label: "Budget", icon: Wallet, module: "budget", href: "/budget" },
+  { label: "Budget & invoices", icon: Wallet, module: "budget", href: "/budget" },
   { label: "Documents", icon: FileStack, module: "documents", href: "/documents" },
 ];
 

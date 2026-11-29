@@ -105,8 +105,9 @@ export const PERMISSION_MATRIX: Matrix = {
     admin: { grant: FULL, summary: "Full" },
   },
   budget: {
-    site_engineer: { grant: { view: "all" }, summary: "View only" },
-    contractor: { grant: { view: "own" }, summary: "View own trade" },
+    // FR-2.3: invoices are submitted by site / contractor, approved by the PM.
+    site_engineer: { grant: { view: "all", request: "all" }, summary: "View · submit invoices" },
+    contractor: { grant: { view: "own", request: "own" }, summary: "View own trade · submit own invoices" },
     pm: { grant: FULL_APPROVE, summary: "Full + Approve" },
     admin: { grant: FULL, summary: "Full" },
   },

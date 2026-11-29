@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
@@ -30,6 +31,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import * as ops from "@/data/ops";
 import { deactivateVendor, saveVendor, useSnapshot, type VendorDraft } from "@/data/store";
 import { TRADES, TRADE_LABELS, type Trade, type Vendor } from "@/domain/types";
+import { useMoney } from "@/data/money";
+import { vendorBalances } from "@/domain/budget";
+import { useMoneyData } from "@/hooks/use-module-data";
 import { usePermissions } from "@/hooks/use-permissions";
 import { formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
 import { useCurrentUser } from "@/stores/session";
@@ -52,6 +56,12 @@ function VendorsInner() {
   const vendors = ops.visibleVendors(snapshot, actor);
   const activityCount = (id: string) => snapshot.activities.filter((a) => a.vendorId === id).length;
   const total = vendors.reduce((sum, v) => sum + v.contractValue, 0);
+  // FR-4.3: payment status per vendor (only for roles that can see payments).
+  const seesMoney = can("payments", "view");
+  useMoneyData();
+  const money = useMoney((s) => s);
+  const balances = seesMoney ? vendorBalances(vendors, money.workOrders, money.invoices, money.milestones, money.payments) : [];
+  const balanceOf = (id: string) => balances.find((b) => b.vendorId === id);
 
   return (
     <>
@@ -79,6 +89,7 @@ function VendorsInner() {
                 <TableHead>Contact</TableHead>
                 <TableHead className="text-right">Contract value</TableHead>
                 <TableHead>Payment terms</TableHead>
+                {seesMoney ? <TableHead className="text-right">Payment status</TableHead> : null}
                 <TableHead className="text-right">Activities</TableHead>
                 <TableHead className="pr-4">
                   <span className="sr-only">Actions</span>
@@ -98,6 +109,23 @@ function VendorsInner() {
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{formatINR(v.contractValue)}</TableCell>
                   <TableCell className="max-w-[240px] truncate">{v.paymentTerms || "—"}</TableCell>
+                  {seesMoney ? (
+                    <TableCell className="text-right text-xs tabular-nums">
+                      {(() => {
+                        const b = balanceOf(v.id);
+                        if (!b || (!b.invoiced && !b.paid && !b.milestonesApproved)) return <span className="text-muted-foreground">Nothing billed</span>;
+                        return (
+                          <Link href="/payments#balances" className="block hover:underline">
+                            <div>Paid {formatINR(b.paid)}</div>
+                            <div className={b.outstanding ? "text-destructive font-medium" : "text-muted-foreground"}>
+                              {b.outstanding ? `${formatINR(b.outstanding)} outstanding` : "Fully paid"}
+                            </div>
+                            {b.pending ? <div className="text-amber-700 dark:text-amber-400">{formatINR(b.pending)} to approve</div> : null}
+                          </Link>
+                        );
+                      })()}
+                    </TableCell>
+                  ) : null}
                   <TableCell className="text-right tabular-nums">{activityCount(v.id)}</TableCell>
                   <TableCell className="pr-4 text-right">
                     {can("vendors", "edit") ? (

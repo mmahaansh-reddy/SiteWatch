@@ -10,7 +10,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { CoStatusBadge, signedDays, signedINR } from "@/components/change-orders/change-orders-view";
+import { MilestoneStatusBadge, UtilBar } from "@/components/money/money-common";
 import { useChangeOrders } from "@/data/change-orders";
+import { useMoney } from "@/data/money";
+import { actualByItem, budgetLine } from "@/domain/budget";
+import { formatINR } from "@/lib/money";
 import * as ops from "@/data/ops";
 import {
   deleteActivityPhoto,
@@ -22,7 +26,7 @@ import {
 } from "@/data/store";
 import { baselineSlipDays, displayStatus, projectedEnd, slipDays } from "@/domain/schedule";
 import { REMARK_KIND_LABELS, STATUS_LABELS, TRADE_LABELS, type Activity, type AuditEntry } from "@/domain/types";
-import { useChangeOrderData } from "@/hooks/use-module-data";
+import { useChangeOrderData, useMoneyData } from "@/hooks/use-module-data";
 import { usePermissions } from "@/hooks/use-permissions";
 import { durationDays, formatDate, formatDateTime, todayISO, istDateOf } from "@/lib/dates";
 import { useCurrentUser } from "@/stores/session";
@@ -85,6 +89,13 @@ function Detail({
   useChangeOrderData();
   const allOrders = useChangeOrders((s) => s.orders);
   const orders = allOrders.filter((o) => o.activityId === a.id || o.scheduleLines.some((l) => l.activityId === a.id));
+  useMoneyData();
+  const money = useMoney((s) => s);
+  const threshold = useData((s) => s.projects[0]?.settings.budgetAlertPct ?? 90);
+  const spend = actualByItem(money.invoices);
+  const boqLines = money.boq.filter((b) => b.activityId === a.id).map((b) => budgetLine(b, spend.get(b.id) ?? 0, threshold));
+  const triggered = money.milestones.filter((m) => m.triggerActivityId === a.id || m.triggerPhaseId === a.phaseId);
+  const woVendor = (woId: string) => vendors.find((v) => v.id === money.workOrders.find((w) => w.id === woId)?.vendorId)?.name ?? "";
 
   const own = ops.isOwnActivity(actor, a);
   const editable = canOnRecord("schedule", "edit", own);
@@ -196,6 +207,43 @@ function Detail({
               <LinkRow label="Starts after" items={predecessor ? [predecessor] : []} onSelect={onSelect} today={today} />
               <LinkRow label="Followed by" items={successors} onSelect={onSelect} today={today} />
             </div>
+
+            {boqLines.length > 0 ? (
+              <div className="space-y-2">
+                <h3 className="text-sm font-medium">Budget (BOQ lines)</h3>
+                <ul className="divide-y rounded-md border text-sm">
+                  {boqLines.map((l) => (
+                    <li key={l.item.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                      <span className="min-w-0 truncate">
+                        <span className="text-muted-foreground tabular-nums">{l.item.code}</span> {l.item.description}
+                      </span>
+                      <span className="flex items-center gap-2 text-xs tabular-nums">
+                        {formatINR(l.actual)} / {formatINR(l.budget)} <UtilBar value={l.utilisedPct} threshold={threshold} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {triggered.length > 0 ? (
+              <div className="space-y-2">
+                <h3 className="text-sm font-medium">Payments that fall due on completion</h3>
+                <ul className="divide-y rounded-md border text-sm">
+                  {triggered.map((m) => (
+                    <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                      <Link href="/payments" className="min-w-0 truncate underline-offset-2 hover:underline">
+                        {m.label}
+                        <span className="text-muted-foreground"> · {woVendor(m.workOrderId)}{m.triggerPhaseId ? " (whole phase)" : ""}</span>
+                      </Link>
+                      <span className="flex items-center gap-2 tabular-nums">
+                        {formatINR(m.amount)} <MilestoneStatusBadge status={m.status} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
 
             {orders.length > 0 ? (
               <div className="space-y-2">

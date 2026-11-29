@@ -241,7 +241,7 @@ export const NAV_PERMISSION: Record<ModuleSlug, PermissionModule> = {
 };
 
 /** Pages that have their own route folder (everything else uses the placeholder route). */
-export const BUILT_PAGES: ReadonlySet<ModuleSlug> = new Set<ModuleSlug>(["dashboard", "admin", "schedule", "gantt", "vendors", "diary", "change-orders"]);
+export const BUILT_PAGES: ReadonlySet<ModuleSlug> = new Set<ModuleSlug>(["dashboard", "admin", "schedule", "gantt", "vendors", "diary", "change-orders", "budget", "payments"]);
 
 type Roles = Role | readonly Role[];
 const asRoles = (r: Roles): readonly Role[] => (Array.isArray(r) ? r : [r as Role]);
