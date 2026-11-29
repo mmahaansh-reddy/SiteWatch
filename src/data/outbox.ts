@@ -34,7 +34,9 @@ interface OutboxState {
 
 export const useOutbox = create<OutboxState>()(() => ({
   items: [],
-  online: typeof navigator === "undefined" ? true : navigator.onLine,
+  // Assume online for the first render (server and client must match); the real value is
+  // read in the browser after mount. Note: Node ≥21 has a `navigator` without `onLine`.
+  online: true,
   syncing: false,
 }));
 
@@ -71,7 +73,7 @@ export async function retryFailed() {
 
 /** Network-level failure (no signal, DNS, timeout) as opposed to a server "no". */
 export function isNetworkError(error: unknown): boolean {
-  if (typeof navigator !== "undefined" && !navigator.onLine) return true;
+  if (typeof window !== "undefined" && navigator.onLine === false) return true;
   const msg = error && typeof error === "object" && "message" in error ? String((error as { message: unknown }).message) : String(error ?? "");
   return /failed to fetch|networkerror|network request failed|load failed|fetch failed|timeout/i.test(msg);
 }

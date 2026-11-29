@@ -275,7 +275,7 @@ export async function updateActivity(id: string, patch: Partial<ActivityDraft>):
     set({ activities: get().activities.map((a) => (a.id === id ? normalizeProgress(merged, todayISO()) : a)) });
     return { ok: true as const, queued: true };
   };
-  if (typeof navigator !== "undefined" && !navigator.onLine) return queueIt();
+  if (typeof window !== "undefined" && navigator.onLine === false) return queueIt();
 
   const { data, error } = await sendActivityUpdate(id, patch);
   if (error) return isNetworkError(error) ? queueIt() : fail(friendlyError(error));
@@ -510,7 +510,7 @@ export async function addRemark(input: { activityId: string; text: string; kind:
     set({ remarks: [optimistic, ...get().remarks] });
     return { ok: true as const, queued: true };
   };
-  if (typeof navigator !== "undefined" && !navigator.onLine) return queueIt();
+  if (typeof window !== "undefined" && navigator.onLine === false) return queueIt();
 
   const { error } = await supabase().from("activity_remarks").insert(row);
   if (error) return isNetworkError(error) ? queueIt() : fail(friendlyError(error));
@@ -549,7 +549,7 @@ export async function uploadActivityPhoto(activityId: string, file: File, captio
     set({ attachments: [{ ...attachment, pending: true, localUrl: URL.createObjectURL(blob) }, ...get().attachments] });
     return { ok: true as const, queued: true };
   };
-  if (typeof navigator !== "undefined" && !navigator.onLine) return queueIt();
+  if (typeof window !== "undefined" && navigator.onLine === false) return queueIt();
 
   const error = await sendPhoto(projectId, attachment, meta, blob);
   if (error) return isNetworkError(error) ? queueIt() : fail(friendlyError(error));
@@ -627,7 +627,7 @@ let flushing = false;
 /** Send queued offline edits in order. Stops at the first network failure; server rejections are marked failed. */
 export async function flushOutbox(): Promise<void> {
   if (flushing) return;
-  if (typeof navigator !== "undefined" && !navigator.onLine) return;
+  if (typeof window !== "undefined" && navigator.onLine === false) return;
   flushing = true;
   useOutbox.setState({ syncing: true });
   try {

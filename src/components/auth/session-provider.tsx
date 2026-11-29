@@ -83,6 +83,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   // Offline outbox: restore queued edits, then send them whenever the connection returns.
   React.useEffect(() => {
+    useOutbox.setState({ online: navigator.onLine !== false });
     void loadOutbox().then(() => {
       if (useSession.getState().status === "ready") void flushOutbox();
     });
