@@ -24,7 +24,7 @@ import { baselineSlipDays, displayStatus, projectedEnd, slipDays } from "@/domai
 import { REMARK_KIND_LABELS, STATUS_LABELS, TRADE_LABELS, type Activity, type AuditEntry } from "@/domain/types";
 import { useChangeOrderData } from "@/hooks/use-module-data";
 import { usePermissions } from "@/hooks/use-permissions";
-import { durationDays, formatDate, formatDateTime, todayISO } from "@/lib/dates";
+import { durationDays, formatDate, formatDateTime, todayISO, istDateOf } from "@/lib/dates";
 import { useCurrentUser } from "@/stores/session";
 
 type Tab = "overview" | "photos" | "remarks" | "history";
@@ -415,7 +415,7 @@ function Photos({
               <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-black/55 px-1.5 py-1 text-[11px] text-white">
                 <span className="flex items-center gap-1">
                   {p.pending ? <Clock className="size-3" aria-hidden /> : null}
-                  {p.pending ? "Waiting to upload" : formatDate(p.createdAt.slice(0, 10))}
+                  {p.pending ? "Waiting to upload" : formatDate(istDateOf(p.createdAt))}
                 </span>
                 {canDelete && !p.pending ? (
                   <button onClick={() => setDeleting(p)} aria-label="Delete photo" className="opacity-80 hover:opacity-100">

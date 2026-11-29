@@ -63,7 +63,8 @@ function DiaryInner() {
 
   const feed: FeedItem[] = [
     ...(onlyMissing ? [] : inRange.map((e) => ({ kind: "entry" as const, date: e.date, entry: e }))),
-    ...missing.map((d) => ({ kind: "missing" as const, date: d })),
+    // A past day that has a draft shows once: as the entry, flagged "not submitted".
+    ...missing.filter((d) => onlyMissing || !inRange.some((e) => e.date === d)).map((d) => ({ kind: "missing" as const, date: d })),
   ].sort((a, b) => b.date.localeCompare(a.date));
 
   const canEdit = (e: DiaryEntry) => canOnRecord("diary", "edit", e.authorId === user.id);
@@ -216,7 +217,7 @@ function DiaryInner() {
               </li>
             ) : (
               <li key={item.entry.id}>
-                <EntryCard entry={item.entry} vendorName={vendorName} onEdit={canEdit(item.entry) ? () => setDialog({ entry: item.entry, date: item.date }) : undefined} />
+                <EntryCard entry={item.entry} overdue={item.entry.status === "draft" && item.entry.date < today} vendorName={vendorName} onEdit={canEdit(item.entry) ? () => setDialog({ entry: item.entry, date: item.date }) : undefined} />
               </li>
             ),
           )}
@@ -233,16 +234,28 @@ function DiaryInner() {
   );
 }
 
-function EntryCard({ entry: e, vendorName, onEdit }: { entry: DiaryEntry; vendorName: (id: string | null) => string; onEdit?: () => void }) {
+function EntryCard({
+  entry: e,
+  overdue,
+  vendorName,
+  onEdit,
+}: {
+  entry: DiaryEntry;
+  overdue?: boolean;
+  vendorName: (id: string | null) => string;
+  onEdit?: () => void;
+}) {
   const total = totalHeadcount(e.labour);
   return (
-    <Card className="gap-3 py-4">
+    <Card className={`gap-3 py-4 ${overdue ? "border-destructive/50" : ""}`}>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold">{formatDate(e.date)}</span>
           <span className="text-muted-foreground text-sm">{weekday(e.date)}</span>
           <Badge variant="outline">{WEATHER_LABELS[e.weather]}</Badge>
-          <Badge variant={e.status === "submitted" ? "success" : "warning"}>{e.status === "submitted" ? "Submitted" : "Draft"}</Badge>
+          <Badge variant={e.status === "submitted" ? "success" : overdue ? "destructive" : "warning"}>
+            {e.status === "submitted" ? "Submitted" : overdue ? "Draft — not submitted" : "Draft"}
+          </Badge>
           <span className="text-muted-foreground text-xs">by {e.authorName}</span>
           {onEdit ? (
             <Button size="sm" variant="ghost" className="ml-auto" onClick={onEdit}>

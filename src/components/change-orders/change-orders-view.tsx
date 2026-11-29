@@ -42,7 +42,7 @@ import {
 import { toCsv } from "@/domain/schedule-csv";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useChangeOrderData } from "@/hooks/use-module-data";
-import { addDays, formatDate, formatDateTime } from "@/lib/dates";
+import { addDays, formatDate, formatDateTime, istDateOf } from "@/lib/dates";
 import { formatINR } from "@/lib/money";
 
 import { ChangeOrderDialog } from "./change-order-dialog";
@@ -95,7 +95,7 @@ function ChangeOrdersInner() {
     const rows: unknown[][] = [["Number", "Title", "Type", "Reason", "Status", "Cost impact (₹)", "Schedule impact (days)", "Cumulative cost to date (₹)", "Cumulative days to date", "Requested by", "Raised", "Decided by", "Decided", "Implemented"]];
     for (const o of [...orders].sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }))) {
       const r = running.get(o.id)!;
-      rows.push([o.number, o.title, CO_KIND_LABELS[o.kind], o.reason, CO_STATUS_LABELS[o.status], o.costImpact / 100, o.scheduleImpactDays, r.cost / 100, r.days, o.requestedByName, formatDate(o.createdAt.slice(0, 10)), o.decidedByName ?? "", o.decidedAt ? formatDate(o.decidedAt.slice(0, 10)) : "", o.implementedAt ? formatDate(o.implementedAt.slice(0, 10)) : ""]);
+      rows.push([o.number, o.title, CO_KIND_LABELS[o.kind], o.reason, CO_STATUS_LABELS[o.status], o.costImpact / 100, o.scheduleImpactDays, r.cost / 100, r.days, o.requestedByName, formatDate(istDateOf(o.createdAt)), o.decidedByName ?? "", o.decidedAt ? formatDate(istDateOf(o.decidedAt)) : "", o.implementedAt ? formatDate(istDateOf(o.implementedAt)) : ""]);
     }
     const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
@@ -202,7 +202,7 @@ function ChangeOrdersInner() {
                       </TableCell>
                       <TableCell className="pr-4 text-sm">
                         {o.requestedByName}
-                        <div className="text-muted-foreground text-xs">{formatDate(o.createdAt.slice(0, 10))}</div>
+                        <div className="text-muted-foreground text-xs">{formatDate(istDateOf(o.createdAt))}</div>
                       </TableCell>
                     </TableRow>
                   );
@@ -325,7 +325,7 @@ function ChangeOrderSheet({
                 <Fact label="Phase" value={phases.find((p) => p.id === o.phaseId)?.name ?? "—"} />
                 <Fact label="Linked activity" value={act(o.activityId)?.name ?? "—"} />
                 <Fact label="Vendor" value={vendors.find((v) => v.id === o.vendorId)?.name ?? "—"} />
-                <Fact label="Raised by" value={`${o.requestedByName} · ${formatDate(o.createdAt.slice(0, 10))}`} />
+                <Fact label="Raised by" value={`${o.requestedByName} · ${formatDate(istDateOf(o.createdAt))}`} />
               </dl>
 
               <section className="space-y-2">

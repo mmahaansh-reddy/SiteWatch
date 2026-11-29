@@ -60,3 +60,8 @@ export function formatDateTime(value: string): string {
   });
   return `${date} ${time}`;
 }
+
+/** Calendar date (IST) of a timestamp — use instead of `iso.slice(0, 10)`, which is the UTC date. */
+export function istDateOf(timestamp: string): ISODate {
+  return toISODate(new Date(new Date(timestamp).getTime() + 5.5 * 3600_000));
+}
