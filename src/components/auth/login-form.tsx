@@ -8,12 +8,13 @@ import { Field, FormError } from "@/components/common/field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SIGN_IN_METHOD } from "@/lib/auth-config";
 import { supabase } from "@/lib/supabase/client";
 
 const CODE_LENGTH = 6;
 const RESEND_SECONDS = 60;
 
-/** Passwordless sign-in with a 6-digit code emailed to the user. No links. */
+/** Passwordless sign-in: a 6-digit emailed code (target) or, temporarily, an emailed link. See auth-config.ts. */
 export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -22,7 +23,12 @@ export function LoginForm() {
   const [code, setCode] = React.useState("");
   const [step, setStep] = React.useState<"email" | "code">("email");
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(
+    params.get("error") === "link"
+      ? "That sign-in link has expired or was opened in a different browser. Request a new one here."
+      : null,
+  );
+  const linkMode = SIGN_IN_METHOD === "link";
   const [cooldown, setCooldown] = React.useState(0);
 
   React.useEffect(() => {
@@ -43,7 +49,12 @@ export function LoginForm() {
     setError(null);
     const { error } = await supabase().auth.signInWithOtp({
       email: normalized,
-      options: { shouldCreateUser: true },
+      options: {
+        shouldCreateUser: true,
+        ...(linkMode
+          ? { emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}` }
+          : {}),
+      },
     });
     setBusy(false);
     if (error) {
@@ -76,11 +87,17 @@ export function LoginForm() {
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>
-        <CardTitle className="text-xl">{step === "email" ? "Sign in" : "Enter your code"}</CardTitle>
+        <CardTitle className="text-xl">
+          {step === "email" ? "Sign in" : linkMode ? "Check your email" : "Enter your code"}
+        </CardTitle>
         <CardDescription>
           {step === "email"
-            ? "We'll email you a 6-digit sign-in code. No password needed."
-            : `We emailed a 6-digit code to ${normalized}. It expires in a few minutes.`}
+            ? linkMode
+              ? "We'll email you a sign-in link. No password needed."
+              : "We'll email you a 6-digit sign-in code. No password needed."
+            : linkMode
+              ? `We emailed a sign-in link to ${normalized}. Open it in this same browser.`
+              : `We emailed a 6-digit code to ${normalized}. It expires in a few minutes.`}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -100,9 +117,25 @@ export function LoginForm() {
             </Field>
             <FormError message={error} />
             <Button type="submit" size="touch" disabled={busy}>
-              <Mail aria-hidden /> {busy ? "Sending…" : "Email me a code"}
+              <Mail aria-hidden /> {busy ? "Sending…" : linkMode ? "Email me a sign-in link" : "Email me a code"}
             </Button>
           </form>
+        ) : linkMode ? (
+          <div className="grid gap-4">
+            <p className="text-muted-foreground text-sm">
+              Tap <strong>Log In</strong> in the email. If it opens in a different app or browser, request a new
+              link from that browser instead.
+            </p>
+            <FormError message={error} />
+            <div className="flex items-center justify-between gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={() => { setStep("email"); setError(null); }}>
+                <ArrowLeft aria-hidden /> Change email
+              </Button>
+              <Button type="button" variant="link" size="sm" disabled={busy || cooldown > 0} onClick={() => void sendCode()}>
+                {cooldown > 0 ? `Resend link in ${cooldown}s` : "Resend link"}
+              </Button>
+            </div>
+          </div>
         ) : (
           <form onSubmit={verifyCode} className="grid gap-4" noValidate>
             <Field label="6-digit code" htmlFor="login-code">

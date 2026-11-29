@@ -220,14 +220,14 @@ every other sidebar module shows an "Under construction" placeholder until its t
 
 ## 9. Sign-in & access
 
-- **Login:** `/login` → enter email → enter the **6-digit code** emailed to you. No links.
+- **Login:** `/login` → email. **Temporarily by link** (Supabase's built-in email can't use custom templates); switches to a **6-digit code** once SMTP is set up — flip `SIGN_IN_METHOD` in `src/lib/auth-config.ts` to `"code"`.
   Middleware (`src/middleware.ts`) sends signed-out visitors to `/login`.
 - **Roles come from the database** (`project_members`); platform admins (`profiles.is_platform_admin`) also get Admin.
 - **Adding people:** they sign in once → an Admin adds them under **Users & Audit → People on this project**.
 - **Supabase dashboard settings (manual — not available through the API tools):**
-  1. Authentication → Email Templates → **Magic Link** *and* **Confirm signup**: subject `Your SiteWatch sign-in code`,
+  1. (needs SMTP first) Authentication → Email Templates → **Magic Link** *and* **Confirm signup**: subject `Your SiteWatch sign-in code`,
      body from `supabase/templates/sign-in-code.html` (uses `{{ .Token }}`, no `{{ .ConfirmationURL }}`).
-  2. Authentication → URL Configuration → Site URL `https://sitewatch-foxsense.vercel.app`.
+  2. ✅ Done: Site URL `https://sitewatch-foxsense.vercel.app`; redirect URL `https://sitewatch-foxsense.vercel.app/**`.
   3. **Custom SMTP** (Authentication → Emails → SMTP): required before inviting the team — the built-in sender
      only delivers to Supabase organisation members, a few emails per hour.
 

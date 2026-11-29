@@ -3,13 +3,23 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { SUPABASE_KEY, SUPABASE_URL } from "@/lib/supabase/env";
 
-const PUBLIC_PATHS = ["/login"];
+const PUBLIC_PATHS = ["/login", "/auth"];
 
 /**
  * Refreshes the Supabase session cookie on every request and sends signed-out
  * visitors to /login. Data access is still enforced by RLS in the database.
  */
 export async function middleware(request: NextRequest) {
+  // Link sign-in (temporary): a code can land on any page if Supabase falls back to the
+  // Site URL. Hand it to the callback route, which exchanges it for a session.
+  const code = request.nextUrl.searchParams.get("code");
+  if (code && !request.nextUrl.pathname.startsWith("/auth/")) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/auth/callback";
+    url.search = `?code=${encodeURIComponent(code)}&next=${encodeURIComponent(request.nextUrl.pathname)}`;
+    return NextResponse.redirect(url);
+  }
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(SUPABASE_URL, SUPABASE_KEY, {
