@@ -22,6 +22,7 @@ export function ConfirmDialog({
   description,
   confirmLabel = "Delete",
   onConfirm,
+  destructive,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -29,6 +30,8 @@ export function ConfirmDialog({
   description: string;
   confirmLabel?: string;
   onConfirm: () => Result | Promise<Result>;
+  /** Red confirm button (default when the label is "Delete"). */
+  destructive?: boolean;
 }) {
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -50,7 +53,7 @@ export function ConfirmDialog({
             Cancel
           </Button>
           <Button
-            variant="destructive"
+            variant={destructive ?? confirmLabel === "Delete" ? "destructive" : "default"}
             disabled={busy}
             onClick={async () => {
               setBusy(true);

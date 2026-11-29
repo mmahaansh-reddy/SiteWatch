@@ -4,12 +4,15 @@ import Link from "next/link";
 import { AlertTriangle, ClipboardCheck, Gauge, TrendingDown, Wallet } from "lucide-react";
 
 import { DataTools } from "@/components/admin/data-tools";
+import { ChangeOrderSummaryCard } from "@/components/change-orders/co-summary-card";
+import { DiaryStatusCard } from "@/components/diary/diary-status-card";
 import { DataReady } from "@/components/common/data-ready";
 import { ProgressBar } from "@/components/common/status-badge";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useChangeOrders } from "@/data/change-orders";
 import { useData } from "@/data/store";
 import { displayStatus, projectedFinish, slipDays, weightedProgress } from "@/domain/schedule";
 import { diffDays, formatDate, todayISO } from "@/lib/dates";
@@ -45,6 +48,7 @@ function DashboardInner() {
     .filter((x) => x.slip > threshold)
     .sort((x, y) => y.slip - x.slip);
   const vendorName = (id: string | null) => vendors.find((v) => v.id === id)?.name ?? "Unassigned";
+  const coPending = useChangeOrders((s) => s.orders.filter((o) => o.status === "submitted").length);
 
   const kpis = [
     { label: "Overall completion", icon: Gauge, value: `${overall}%`, hint: "Weighted by activity duration" },
@@ -56,7 +60,13 @@ function DashboardInner() {
       tone: behind > 0 ? "bad" : undefined,
     },
     { label: "Budget utilised", icon: Wallet, value: "—", hint: "Arrives with Budget & BOQ (T9)" },
-    { label: "Pending approvals", icon: ClipboardCheck, value: "—", hint: "Arrives with indents & invoices" },
+    {
+      label: "Pending approvals",
+      icon: ClipboardCheck,
+      value: String(coPending),
+      hint: coPending ? "Change orders waiting for the PM" : "Change orders (indents & invoices arrive later)",
+      tone: coPending > 0 ? "bad" : undefined,
+    },
   ] as const;
 
   return (
@@ -157,6 +167,11 @@ function DashboardInner() {
             </Button>
           </CardContent>
         </Card>
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <DiaryStatusCard />
+        <ChangeOrderSummaryCard />
       </div>
 
       <div className="mt-6">

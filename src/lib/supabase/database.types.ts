@@ -1841,6 +1841,7 @@ export type Database = {
           author_id: string
           created_at: string
           entry_date: string
+          equipment_on_site: string | null
           id: string
           project_id: string
           status: Database["public"]["Enums"]["diary_status"]
@@ -1855,6 +1856,7 @@ export type Database = {
           author_id?: string
           created_at?: string
           entry_date: string
+          equipment_on_site?: string | null
           id?: string
           project_id: string
           status?: Database["public"]["Enums"]["diary_status"]
@@ -1869,6 +1871,7 @@ export type Database = {
           author_id?: string
           created_at?: string
           entry_date?: string
+          equipment_on_site?: string | null
           id?: string
           project_id?: string
           status?: Database["public"]["Enums"]["diary_status"]
@@ -2315,7 +2318,8 @@ export type Database = {
       }
     }
     Functions: {
-      [_ in never]: never
+      implement_change_order: { Args: { p_id: string }; Returns: undefined }
+      next_change_order_number: { Args: { p_project: string }; Returns: string }
     }
     Enums: {
       activity_status: "not_started" | "in_progress" | "completed" | "on_hold"

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { ArrowRight, Camera, Clock, History, ImageOff, Link2, MessageSquare, Pencil, Trash2, TrendingUp } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
@@ -8,6 +9,8 @@ import { ProgressBar, StatusBadge } from "@/components/common/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { CoStatusBadge, signedDays, signedINR } from "@/components/change-orders/change-orders-view";
+import { useChangeOrders } from "@/data/change-orders";
 import * as ops from "@/data/ops";
 import {
   deleteActivityPhoto,
@@ -19,6 +22,7 @@ import {
 } from "@/data/store";
 import { baselineSlipDays, displayStatus, projectedEnd, slipDays } from "@/domain/schedule";
 import { REMARK_KIND_LABELS, STATUS_LABELS, TRADE_LABELS, type Activity, type AuditEntry } from "@/domain/types";
+import { useChangeOrderData } from "@/hooks/use-module-data";
 import { usePermissions } from "@/hooks/use-permissions";
 import { durationDays, formatDate, formatDateTime, todayISO } from "@/lib/dates";
 import { useCurrentUser } from "@/stores/session";
@@ -78,6 +82,9 @@ function Detail({
   const activities = useData((s) => s.activities);
   const remarks = useData((s) => s.remarks);
   const attachments = useData((s) => s.attachments);
+  useChangeOrderData();
+  const allOrders = useChangeOrders((s) => s.orders);
+  const orders = allOrders.filter((o) => o.activityId === a.id || o.scheduleLines.some((l) => l.activityId === a.id));
 
   const own = ops.isOwnActivity(actor, a);
   const editable = canOnRecord("schedule", "edit", own);
@@ -189,6 +196,33 @@ function Detail({
               <LinkRow label="Starts after" items={predecessor ? [predecessor] : []} onSelect={onSelect} today={today} />
               <LinkRow label="Followed by" items={successors} onSelect={onSelect} today={today} />
             </div>
+
+            {orders.length > 0 ? (
+              <div className="space-y-2">
+                <h3 className="text-sm font-medium">Change orders</h3>
+                <ul className="divide-y rounded-md border text-sm">
+                  {orders.map((o) => {
+                    const line = o.scheduleLines.find((l) => l.activityId === a.id);
+                    return (
+                      <li key={o.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                        <Link href="/change-orders" className="min-w-0 truncate underline-offset-2 hover:underline">
+                          <span className="text-muted-foreground tabular-nums">{o.number}</span> {o.title}
+                        </Link>
+                        <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                          {line ? `finish ${signedDays(line.endShiftDays)}` : signedINR(o.costImpact)}
+                        </span>
+                        <CoStatusBadge status={o.status} />
+                      </li>
+                    );
+                  })}
+                </ul>
+                {a.baselineEnd !== a.plannedEnd ? (
+                  <p className="text-muted-foreground text-xs">
+                    The plan differs from the baseline; the baseline is kept so variance isn&apos;t muddied by scope changes.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : null}
 

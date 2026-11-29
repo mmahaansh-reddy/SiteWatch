@@ -241,6 +241,9 @@ every other sidebar module shows an "Under construction" placeholder until its t
 | | Site Engineer, Contractor | See own activities; **Update** actual dates & % complete; add remarks |
 | **Vendors** (`/vendors`) | PM, Admin | Add/edit/delete vendors (trade, contact, contract value ₹, terms) |
 | **Site view** (`/site`) | Everyone | "My activities": current + next 14 days with big **Update / Photo / Remark** buttons |
+| **Site diary** (`/diary`) | Site Engineer (own), PM, Admin write · Contractor views | One entry per day: weather (+ note), workforce by trade/vendor (copy previous day), equipment on site, visitors, work executed (**"Fill from the day's updates"** pulls that day's activity progress and remarks), photos; draft → submit. Chronological feed with date range, **missing-day flags**, workforce trend, CSV export |
+| **Change orders** (`/change-orders`) | PM, Admin raise/edit · **PM approves/rejects/implements** · Contractor requests (own) | Addition/omission, reason, phase/activity/vendor, cost (₹ or priced from BOQ lines), schedule impact; schedule lines (with "activity + everything after it"); lifecycle Draft → Submitted → Approved/Rejected → **Implemented** (one transaction: shifts the current plan, updates/creates BOQ items; baseline untouched). Log with cumulative cost & days to date; CSV export |
+| **Where that data shows up** | | Dashboard: diary card (today, missed days, 14-day workforce) + change-order card (cost/days to date, waiting) + pending-approvals KPI · Activity details: change orders affecting the activity · Gantt/Activities: shifted plan vs kept baseline · Site home: diary status and quick links |
 | **Offline** | Everyone | Progress updates, remarks and photos made without signal are saved on the device (IndexedDB), shown immediately, and sent in order when the connection returns; header pill shows waiting/failed items |
 | **Dashboard** | PM, Admin | Live overall %, days behind/ahead, phase progress, critical delays; data tools |
 | **Data tools** (Dashboard / Admin) | PM, Admin | Download backup · Restore backup · Load demo data · Clear all data · recent changes (audit) |
@@ -319,6 +322,9 @@ Building blocks:
 | 29-Nov-26 | **Supabase Postgres (Mumbai) + Drizzle + Next.js server actions on Vercel bom1** | Relational data, RLS, auth, storage in one service; India data residency |
 | 29-Nov-26 | Stock as a movement ledger; money in paise; composite FKs keep rows inside one project | Auditable stock, exact money, no cross-project leaks |
 | 29-Nov-26 | Contractors may submit invoices; contractors *request* change orders, PM approves | Resolves PRD gaps between FR-2.3/FR-12.1 and §6 |
+| 30-Nov-26 | Diary & change orders complete; implement is a single database function (`implement_change_order`) run with the PM's rights | All-or-nothing plan/BOQ update; impossible to half-apply or bypass PM-only rules |
+| 30-Nov-26 | A diary draft still counts as a missing day until submitted; today is never flagged | FR-10.5 follow-up is about the day's record actually being filed |
+| 30-Nov-26 | Decided change orders (approved/rejected/implemented) and their lines are frozen by triggers | Change-order log stays a true record (FR-12.5) |
 | 30-Nov-26 | Schedule module complete: Gantt, detail panel, photos, CSV import/export, offline outbox | FR-1.5–1.10, FR-6.5, FR-9.1/9.3, NFR-1 |
 | 30-Nov-26 | CSV (UTF-8 with BOM) rather than .xlsx for import/export | Opens directly in Excel/Sheets, no extra dependency; .xlsx upload asks to "Save as CSV" |
 | 30-Nov-26 | Offline writes use client-generated ids and are replayed idempotently | A retry after a dropped connection never duplicates a remark or photo |
