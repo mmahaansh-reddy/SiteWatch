@@ -4,7 +4,7 @@
 (Foxsense Innovations – Founder's Office, 24 Jul 2026).
 Reference project: *Proposed Commercial Building for M/S. Foxsense, Vellanaipatti Road, Coimbatore.*
 
-> **Status:** T0 ✅ · T1 ✅ · Role-based access ✅ · **Data entry live** (T2–T4 core + T6 Schedule + Vendors) → T7 next.
+> **Status:** T0–T4 ✅ · T6 ✅ · Role-based access ✅ · **Supabase backend live** (real logins, shared data, RLS) → T7 next.
 > **Delivery target:** feature-complete front-end in **2 weeks** (by ~03 Dec 2026), deployed on Vercel.
 
 ---
@@ -218,7 +218,16 @@ every other sidebar module shows an "Under construction" placeholder until its t
 
 ---
 
-## 9. Adding data (what works now)
+## 9. Sign-in & access
+
+- **Login:** `/login` → email magic link (and 6-digit code if the email template includes `{{ .Token }}`).
+  Middleware (`src/middleware.ts`) sends signed-out visitors to `/login`.
+- **Roles come from the database** (`project_members`); platform admins (`profiles.is_platform_admin`) also get Admin.
+- **Adding people:** they sign in once → an Admin adds them under **Users & Audit → People on this project**.
+- **Supabase dashboard settings (manual):** Authentication → URL Configuration → Site URL
+  `https://sitewatch-foxsense.vercel.app`; Redirect URLs `https://sitewatch-foxsense.vercel.app/**`, `http://localhost:3000/**`.
+
+## 9b. Adding data (what works now)
 
 | Where | Who | What you can do |
 |---|---|---|
@@ -233,9 +242,9 @@ Rules enforced on every save: PRD §6 permissions (site roles can only change ac
 their own activities), validation (dates, 0–100 %), soft predecessor warnings (never block),
 baseline dates kept when plans change, 100 % ⇔ completed with an actual end date, audit entry per change.
 
-Data lives in this browser's IndexedDB (`sitewatch` database). First visit loads the Foxsense demo data.
+Data lives in Supabase and is shared by everyone on the project, filtered by role.
 
-## 10. Database (Supabase Postgres) — live, app not yet connected
+## 10. Database (Supabase Postgres) — live and connected
 
 **Live project:** `sitewatch` · ref `keenvgpzotmaegmxafcc` · region Mumbai (ap-south-1) · Free plan · Postgres 17.
 Applied: 3 migrations in `supabase/migrations/` + demo data `supabase/seed.sql` (idempotent).
