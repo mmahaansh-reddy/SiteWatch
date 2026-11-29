@@ -235,10 +235,13 @@ every other sidebar module shows an "Under construction" placeholder until its t
 
 | Where | Who | What you can do |
 |---|---|---|
-| **Activities** (`/schedule`) | PM, Admin | Add/rename/delete phases; add/edit/delete activities (dates, trade, vendor, engineer, predecessor, actuals, %); **Copy floor** template to another phase with a date shift; remarks |
+| **Activities** (`/schedule`) | PM, Admin | Add/rename/delete phases; add/edit/delete/reorder activities; **Copy floor** with a date shift; **Import CSV** (template, preview, row-level validation, auto-creates phases, matches vendors & predecessors by name); **Export CSV** (Excel-ready, baseline/plan/actual, slip); filters by phase/status/trade/vendor/engineer; sorting; slip vs plan and vs baseline |
+| **Gantt** (`/gantt`) | Everyone (own activities for site roles) | Week/month/quarter zoom; phase summary bars (collapsible); baseline (when re-planned), plan, actual and projected bars; progress fill; today line; filters; export |
+| **Activity details** (click any activity — list, Gantt or site) | Everyone in scope | Dates table (baseline/planned/actual/projected), variance, predecessor & successors, **progress photos** (camera capture, compressed to ~1600 px, private bucket, signed URLs; PM/Admin delete), remarks, **change history** (PM/Admin) |
 | | Site Engineer, Contractor | See own activities; **Update** actual dates & % complete; add remarks |
 | **Vendors** (`/vendors`) | PM, Admin | Add/edit/delete vendors (trade, contact, contract value ₹, terms) |
-| **Site view** (`/site`) | Everyone | "My activities": current + next 14 days, tap to update progress, remarks |
+| **Site view** (`/site`) | Everyone | "My activities": current + next 14 days with big **Update / Photo / Remark** buttons |
+| **Offline** | Everyone | Progress updates, remarks and photos made without signal are saved on the device (IndexedDB), shown immediately, and sent in order when the connection returns; header pill shows waiting/failed items |
 | **Dashboard** | PM, Admin | Live overall %, days behind/ahead, phase progress, critical delays; data tools |
 | **Data tools** (Dashboard / Admin) | PM, Admin | Download backup · Restore backup · Load demo data · Clear all data · recent changes (audit) |
 
@@ -316,5 +319,8 @@ Building blocks:
 | 29-Nov-26 | **Supabase Postgres (Mumbai) + Drizzle + Next.js server actions on Vercel bom1** | Relational data, RLS, auth, storage in one service; India data residency |
 | 29-Nov-26 | Stock as a movement ledger; money in paise; composite FKs keep rows inside one project | Auditable stock, exact money, no cross-project leaks |
 | 29-Nov-26 | Contractors may submit invoices; contractors *request* change orders, PM approves | Resolves PRD gaps between FR-2.3/FR-12.1 and §6 |
+| 30-Nov-26 | Schedule module complete: Gantt, detail panel, photos, CSV import/export, offline outbox | FR-1.5–1.10, FR-6.5, FR-9.1/9.3, NFR-1 |
+| 30-Nov-26 | CSV (UTF-8 with BOM) rather than .xlsx for import/export | Opens directly in Excel/Sheets, no extra dependency; .xlsx upload asks to "Save as CSV" |
+| 30-Nov-26 | Offline writes use client-generated ids and are replayed idempotently | A retry after a dropped connection never duplicates a remark or photo |
 | 23-Nov-26 | Production domain `sitewatch-foxsense.vercel.app`; Vercel Authentication limited to previews | Public, memorable link for the site team; test builds stay private |
 | 19-Nov-26 | Demo "today" for seeded actuals is 19-Nov-26; delays are computed against the real current date | Demo data stays realistic as time passes |

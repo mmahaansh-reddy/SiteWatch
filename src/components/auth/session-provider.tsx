@@ -2,7 +2,8 @@
 
 import * as React from "react";
 
-import { loadProject } from "@/data/store";
+import { loadOutbox, useOutbox } from "@/data/outbox";
+import { flushOutbox, loadProject } from "@/data/store";
 import { supabase } from "@/lib/supabase/client";
 import { useSession, type Membership, type ProjectSummary } from "@/stores/session";
 
@@ -79,6 +80,32 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, []);
+
+  // Offline outbox: restore queued edits, then send them whenever the connection returns.
+  React.useEffect(() => {
+    void loadOutbox().then(() => {
+      if (useSession.getState().status === "ready") void flushOutbox();
+    });
+    const goOnline = () => {
+      useOutbox.setState({ online: true });
+      void flushOutbox();
+    };
+    const goOffline = () => useOutbox.setState({ online: false });
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    const timer = window.setInterval(() => {
+      if (navigator.onLine && useOutbox.getState().items.some((i) => !i.failed)) void flushOutbox();
+    }, 30_000);
+    return () => {
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (status === "ready") void flushOutbox();
+  }, [status]);
 
   return <>{children}</>;
 }

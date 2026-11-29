@@ -8,6 +8,7 @@ import { Brand } from "@/components/layout/brand";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { ProjectSwitcher, UserSwitcher } from "@/components/layout/switchers";
 import { ThemeToggle } from "@/components/layout/theme";
+import { SyncStatus } from "@/components/offline/sync-status";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { SITE_VIEW } from "@/lib/nav";
@@ -59,6 +60,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <ProjectSwitcher />
           <div className="ml-auto flex items-center gap-1">
+            <SyncStatus />
             <ThemeToggle />
             <UserSwitcher />
           </div>

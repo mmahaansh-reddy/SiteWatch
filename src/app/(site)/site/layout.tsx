@@ -1,6 +1,7 @@
 import { Brand } from "@/components/layout/brand";
 import { UserSwitcher } from "@/components/layout/switchers";
 import { ThemeToggle } from "@/components/layout/theme";
+import { SyncStatus } from "@/components/offline/sync-status";
 import { WebViewButton } from "@/components/site/web-view-button";
 
 /** Mobile-first layout for Site Engineers and Contractors (PRD §2.2, NFR-7). */
@@ -11,6 +12,7 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
         <Brand href="/site" />
         <div className="ml-auto flex items-center gap-1">
           <WebViewButton />
+          <SyncStatus />
           <ThemeToggle />
           <UserSwitcher />
         </div>
