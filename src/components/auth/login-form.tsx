@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Mail, MailCheck } from "lucide-react";
+import { ArrowLeft, KeyRound, Mail } from "lucide-react";
 
 import { Field, FormError } from "@/components/common/field";
 import { Button } from "@/components/ui/button";
@@ -10,71 +10,82 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/lib/supabase/client";
 
-/**
- * Passwordless sign-in: we email a magic link (and a 6-digit code where the email template
- * includes it). The code path helps on phones where the link opens in a different browser.
- */
+const CODE_LENGTH = 6;
+const RESEND_SECONDS = 60;
+
+/** Passwordless sign-in with a 6-digit code emailed to the user. No links. */
 export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const next = params.get("next") ?? "/";
+  const next = safeNext(params.get("next"));
   const [email, setEmail] = React.useState("");
   const [code, setCode] = React.useState("");
-  const [step, setStep] = React.useState<"email" | "sent">("email");
-  const [showCode, setShowCode] = React.useState(false);
+  const [step, setStep] = React.useState<"email" | "code">("email");
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(
-    params.get("error") === "link" ? "That sign-in link has expired or was opened in another browser. Request a new one." : null,
-  );
+  const [error, setError] = React.useState<string | null>(null);
+  const [cooldown, setCooldown] = React.useState(0);
 
-  async function sendLink(e: React.FormEvent) {
-    e.preventDefault?.();
-    const value = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+  React.useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = window.setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [cooldown]);
+
+  const normalized = email.trim().toLowerCase();
+
+  async function sendCode(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
       setError("Enter a valid email address.");
       return;
     }
     setBusy(true);
     setError(null);
     const { error } = await supabase().auth.signInWithOtp({
-      email: value,
-      options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
-        shouldCreateUser: true,
-      },
+      email: normalized,
+      options: { shouldCreateUser: true },
     });
     setBusy(false);
-    if (error) setError(error.message);
-    else setStep("sent");
+    if (error) {
+      setError(sendErrorMessage(error));
+      return;
+    }
+    setStep("code");
+    setCode("");
+    setCooldown(RESEND_SECONDS);
   }
 
   async function verifyCode(e: React.FormEvent) {
     e.preventDefault();
-    if (!/^\d{6}$/.test(code.trim())) {
-      setError("Enter the 6-digit code from the email.");
+    if (!new RegExp(`^\\d{${CODE_LENGTH}}$`).test(code)) {
+      setError(`Enter the ${CODE_LENGTH}-digit code from the email.`);
       return;
     }
     setBusy(true);
     setError(null);
-    const { error } = await supabase().auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.trim(), type: "email" });
+    const { error } = await supabase().auth.verifyOtp({ email: normalized, token: code, type: "email" });
     setBusy(false);
-    if (error) setError("That code didn't work. Check it, or request a new email.");
-    else router.replace(next);
+    if (error) {
+      setError("That code is wrong or has expired. Check the latest email, or send a new code.");
+      return;
+    }
+    router.replace(next);
+    router.refresh();
   }
 
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>
-        <CardTitle className="text-xl">{step === "email" ? "Sign in" : "Check your email"}</CardTitle>
+        <CardTitle className="text-xl">{step === "email" ? "Sign in" : "Enter your code"}</CardTitle>
         <CardDescription>
           {step === "email"
-            ? "We'll email you a sign-in link. No password needed."
-            : `We sent a sign-in link to ${email.trim()}.`}
+            ? "We'll email you a 6-digit sign-in code. No password needed."
+            : `We emailed a 6-digit code to ${normalized}. It expires in a few minutes.`}
         </CardDescription>
       </CardHeader>
       <CardContent>
         {step === "email" ? (
-          <form onSubmit={sendLink} className="grid gap-4" noValidate>
+          <form onSubmit={sendCode} className="grid gap-4" noValidate>
             <Field label="Work email" htmlFor="login-email">
               <Input
                 id="login-email"
@@ -89,69 +100,63 @@ export function LoginForm() {
             </Field>
             <FormError message={error} />
             <Button type="submit" size="touch" disabled={busy}>
-              <Mail aria-hidden /> {busy ? "Sending…" : "Email me a sign-in link"}
+              <Mail aria-hidden /> {busy ? "Sending…" : "Email me a code"}
             </Button>
           </form>
         ) : (
-          <div className="grid gap-4">
-            <div className="bg-muted/60 flex items-start gap-3 rounded-lg p-3 text-sm">
-              <MailCheck className="text-primary mt-0.5 size-5 shrink-0" aria-hidden />
-              <p>
-                Open the email and tap <span className="font-medium">the sign-in link</span>. Use this same
-                device and browser — you&apos;ll be signed in automatically. The link works once.
-              </p>
-            </div>
-
-            {showCode ? (
-              <form onSubmit={verifyCode} className="grid gap-3" noValidate>
-                <Field label="6-digit code from the email" htmlFor="login-code">
-                  <Input
-                    id="login-code"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    autoFocus
-                    maxLength={6}
-                    value={code}
-                    onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                    placeholder="123456"
-                    className="text-center text-lg tracking-[0.4em]"
-                  />
-                </Field>
-                <FormError message={error} />
-                <Button type="submit" disabled={busy || code.length !== 6}>
-                  {busy ? "Checking…" : "Sign in with code"}
-                </Button>
-              </form>
-            ) : (
-              <>
-                <FormError message={error} />
-                <Button type="button" variant="link" className="h-auto justify-start px-0 text-sm" onClick={() => setShowCode(true)}>
-                  My email has a 6-digit code instead
-                </Button>
-              </>
-            )}
-
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={(e) => void sendLink(e as unknown as React.FormEvent)}>
-                Resend email
-              </Button>
+          <form onSubmit={verifyCode} className="grid gap-4" noValidate>
+            <Field label="6-digit code" htmlFor="login-code">
+              <Input
+                id="login-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                maxLength={CODE_LENGTH}
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, CODE_LENGTH))}
+                placeholder="••••••"
+                className="h-12 text-center font-mono text-2xl tracking-[0.5em]"
+                aria-invalid={!!error}
+              />
+            </Field>
+            <FormError message={error} />
+            <Button type="submit" size="touch" disabled={busy || code.length !== CODE_LENGTH}>
+              <KeyRound aria-hidden /> {busy ? "Checking…" : "Sign in"}
+            </Button>
+            <div className="flex items-center justify-between gap-2">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 onClick={() => {
                   setStep("email");
-                  setShowCode(false);
                   setCode("");
                   setError(null);
                 }}
               >
-                <ArrowLeft aria-hidden /> Use a different email
+                <ArrowLeft aria-hidden /> Change email
+              </Button>
+              <Button type="button" variant="link" size="sm" disabled={busy || cooldown > 0} onClick={() => void sendCode()}>
+                {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
               </Button>
             </div>
-          </div>
+          </form>
         )}
       </CardContent>
     </Card>
   );
+}
+
+function safeNext(next: string | null): string {
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+}
+
+function sendErrorMessage(error: { message: string; code?: string; status?: number }): string {
+  if (error.code === "email_address_not_authorized") {
+    return "SiteWatch can't email this address yet. Ask your Admin to finish the email setup.";
+  }
+  if (error.code === "over_email_send_rate_limit" || error.status === 429) {
+    return "Too many codes requested. Wait a minute and try again.";
+  }
+  return error.message || "Couldn't send the code. Try again.";
 }
