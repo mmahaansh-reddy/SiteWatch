@@ -38,6 +38,6 @@ Gmail sending limit: ~2,000 messages/day per Workspace user — far above SiteWa
   (Admin console → Apps → Gmail → Authenticate email). Add a **DMARC** record if missing.
 
 ## Test
-1. Ask a teammate (not in the Supabase organisation) to sign in at https://sitewatch-foxsense.vercel.app.
+1. Ask a teammate (not in the Supabase organisation) to sign in at https://sitewatch-hq.vercel.app.
 2. They should receive "Your SiteWatch sign-in code" within a minute.
 3. Add them under **Users & Audit → People on this project** with their role.

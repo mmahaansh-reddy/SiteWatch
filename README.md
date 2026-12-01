@@ -199,7 +199,7 @@ Each task is small, self-contained, ends in a working app, and is committed sepa
 
 ## 8. Getting started
 
-**Live app:** https://sitewatch-foxsense.vercel.app (production; public). Every push to `main` deploys automatically; preview builds stay behind Vercel login.
+**Live app:** https://sitewatch-hq.vercel.app (production; public). Every push to `main` deploys automatically; preview builds stay behind Vercel login.
 
 
 ```bash
@@ -227,7 +227,7 @@ every other sidebar module shows an "Under construction" placeholder until its t
 - **Supabase dashboard settings (manual — not available through the API tools):**
   1. (needs SMTP first) Authentication → Email Templates → **Magic Link** *and* **Confirm signup**: subject `Your SiteWatch sign-in code`,
      body from `supabase/templates/sign-in-code.html` (uses `{{ .Token }}`, no `{{ .ConfirmationURL }}`).
-  2. ✅ Done: Site URL `https://sitewatch-foxsense.vercel.app`; redirect URL `https://sitewatch-foxsense.vercel.app/**`.
+  2. ✅ Done: Site URL `https://sitewatch-hq.vercel.app`; redirect URL `https://sitewatch-hq.vercel.app/**`.
   3. **Custom SMTP** (Authentication → Emails → SMTP): required before inviting the team — the built-in sender
      only delivers to Supabase organisation members, a few emails per hour.
 
@@ -324,6 +324,7 @@ Building blocks:
 | 29-Nov-26 | **Supabase Postgres (Mumbai) + Drizzle + Next.js server actions on Vercel bom1** | Relational data, RLS, auth, storage in one service; India data residency |
 | 29-Nov-26 | Stock as a movement ledger; money in paise; composite FKs keep rows inside one project | Auditable stock, exact money, no cross-project leaks |
 | 29-Nov-26 | Contractors may submit invoices; contractors *request* change orders, PM approves | Resolves PRD gaps between FR-2.3/FR-12.1 and §6 |
+| 01-Dec-26 | Production address changed to **sitewatch-hq.vercel.app** (old `…-foxsense` domain removed; `sitewatch.vercel.app` and `sitewatch-app.vercel.app` were taken). Supabase Site URL + redirect URL updated to match | Owner asked to drop the company name from the URL |
 | 30-Nov-26 | **Demo data removed from the live database** at the owner's request; a platform admin with no projects now gets a **Create project** screen (and "New project" in the project switcher); project details & thresholds editable in Users & Audit. `supabase/seed.sql` stays in the repo for local/dev databases only | Real data is entered/imported by the team from here on |
 | 30-Nov-26 | Invoice/milestone "paid" status only ever comes from a recorded payment (database trigger); overpayment and wrong-vendor payments are rejected | Money states can't drift from the payment ledger |
 | 30-Nov-26 | Budget counts approved invoices excl. tax; vendor balances include tax | Budget compares like with like (BOQ rates are ex-GST); balances match what is actually paid |
@@ -334,5 +335,5 @@ Building blocks:
 | 30-Nov-26 | Schedule module complete: Gantt, detail panel, photos, CSV import/export, offline outbox | FR-1.5–1.10, FR-6.5, FR-9.1/9.3, NFR-1 |
 | 30-Nov-26 | CSV (UTF-8 with BOM) rather than .xlsx for import/export | Opens directly in Excel/Sheets, no extra dependency; .xlsx upload asks to "Save as CSV" |
 | 30-Nov-26 | Offline writes use client-generated ids and are replayed idempotently | A retry after a dropped connection never duplicates a remark or photo |
-| 23-Nov-26 | Production domain `sitewatch-foxsense.vercel.app`; Vercel Authentication limited to previews | Public, memorable link for the site team; test builds stay private |
+| 23-Nov-26 | Production domain `sitewatch-hq.vercel.app`; Vercel Authentication limited to previews | Public, memorable link for the site team; test builds stay private |
 | 19-Nov-26 | Demo "today" for seeded actuals is 19-Nov-26; delays are computed against the real current date | Demo data stays realistic as time passes |
