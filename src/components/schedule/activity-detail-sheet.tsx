@@ -2,10 +2,11 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, Camera, Clock, History, ImageOff, Link2, MessageSquare, Pencil, Trash2, TrendingUp } from "lucide-react";
+import { ArrowRight, Clock, History, ImageOff, Link2, MessageSquare, Pencil, Trash2, TrendingUp } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { ProgressBar, StatusBadge } from "@/components/common/status-badge";
+import { PhotoSourceButtons } from "@/components/common/photo-source";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -388,7 +389,6 @@ function Photos({
   const [message, setMessage] = React.useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [viewing, setViewing] = React.useState<Attachment | null>(null);
   const [deleting, setDeleting] = React.useState<Attachment | null>(null);
-  const input = React.useRef<HTMLInputElement>(null);
 
   const paths = photos.filter((p) => !p.pending && !urls[p.storagePath]).map((p) => p.storagePath);
   const key = paths.join("|");
@@ -401,12 +401,12 @@ function Photos({
     };
   }, [key]);
 
-  async function onFiles(files: FileList | null) {
-    if (!files || files.length === 0) return;
+  async function onFiles(files: File[]) {
+    if (files.length === 0) return;
     setBusy(true);
     setMessage(null);
     let queued = 0;
-    for (const file of Array.from(files)) {
+    for (const file of files) {
       const r = await uploadActivityPhoto(activity.id, file);
       if (!r.ok) {
         setMessage({ tone: "error", text: r.error });
@@ -416,7 +416,6 @@ function Photos({
     }
     setBusy(false);
     if (queued > 0) setMessage({ tone: "ok", text: `${queued} photo(s) saved on this device — they'll upload when you're back online.` });
-    if (input.current) input.current.value = "";
   }
 
   const src = (p: Attachment) => p.localUrl ?? urls[p.storagePath];
@@ -424,20 +423,9 @@ function Photos({
   return (
     <div className="space-y-3">
       {canUpload ? (
-        <>
-          <input
-            ref={input}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            multiple
-            hidden
-            onChange={(e) => void onFiles(e.target.files)}
-          />
-          <Button onClick={() => input.current?.click()} disabled={busy} className="w-full sm:w-auto">
-            <Camera aria-hidden /> {busy ? "Uploading…" : "Add photos"}
-          </Button>
-        </>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <PhotoSourceButtons onFiles={onFiles} busy={busy} />
+        </div>
       ) : null}
       {message ? (
         <p className={`text-sm ${message.tone === "error" ? "text-destructive" : "text-muted-foreground"}`}>{message.text}</p>

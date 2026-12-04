@@ -1,9 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Camera } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { PhotoSourceButtons } from "@/components/common/photo-source";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { signedPhotoUrls, useDiary, type DiaryPhoto } from "@/data/diary";
 import type { Result } from "@/data/store";
@@ -28,7 +27,6 @@ export function DiaryPhotos({
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [viewing, setViewing] = React.useState<DiaryPhoto | null>(null);
-  const input = React.useRef<HTMLInputElement>(null);
 
   const key = photos
     .filter((p) => !urls[p.storagePath])
@@ -43,8 +41,8 @@ export function DiaryPhotos({
     };
   }, [key]);
 
-  async function onFiles(files: FileList | null) {
-    if (!files?.length || !upload || !ensureSaved) return;
+  async function onFiles(files: File[]) {
+    if (!files.length || !upload || !ensureSaved) return;
     setBusy(true);
     setError(null);
     const id = await ensureSaved();
@@ -53,7 +51,7 @@ export function DiaryPhotos({
       setError("Save the entry first (check the highlighted fields).");
       return;
     }
-    for (const f of Array.from(files)) {
+    for (const f of files) {
       const r = await upload(id, f);
       if (!r.ok) {
         setError(r.error);
@@ -61,7 +59,6 @@ export function DiaryPhotos({
       }
     }
     setBusy(false);
-    if (input.current) input.current.value = "";
   }
 
   const size = compact ? "size-14" : "size-20";
@@ -84,18 +81,7 @@ export function DiaryPhotos({
           </button>
         ))}
         {canUpload ? (
-          <>
-            <input ref={input} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => void onFiles(e.target.files)} />
-            <Button
-              type="button"
-              variant="outline"
-              className={`${size} flex-col gap-1 text-xs`}
-              disabled={busy}
-              onClick={() => input.current?.click()}
-            >
-              <Camera aria-hidden /> {busy ? "…" : "Add"}
-            </Button>
-          </>
+          <PhotoSourceButtons onFiles={onFiles} busy={busy} variant="tiles" tileClassName={size} />
         ) : null}
       </div>
       {error ? <p className="text-destructive text-xs">{error}</p> : null}
