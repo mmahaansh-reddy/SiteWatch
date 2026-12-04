@@ -764,12 +764,34 @@ export async function addMember(input: { email: string; role: Role; vendorId: st
   return ok;
 }
 
+/** FR-8.2: change someone's role on this project (Admin). Takes effect for them immediately. */
+export async function updateMember(userId: string, role: Role, vendorId: string | null): Promise<Result> {
+  const projectId = get().projectId;
+  if (!projectId) return fail("No project selected.");
+  if (userId === me()) return fail("You can't change your own role — ask another Admin.");
+  if (role === "contractor" && !vendorId) return fail("Choose the contractor's vendor.", { vendorId: "Required for contractors." });
+  const { error, count } = await supabase()
+    .from("project_members")
+    .update({ role, vendor_id: role === "contractor" ? vendorId : null }, { count: "exact" })
+    .eq("project_id", projectId)
+    .eq("user_id", userId);
+  if (error) return fail(friendlyError(error));
+  if (!count) return fail("Only an Admin can change roles.");
+  set({ members: get().members.map((m) => (m.userId === userId ? { ...m, role, vendorId: role === "contractor" ? vendorId : null } : m)) });
+  return ok;
+}
+
 export async function removeMember(userId: string): Promise<Result> {
   const projectId = get().projectId;
   if (!projectId) return fail("No project selected.");
   if (userId === me()) return fail("You can't remove yourself.");
-  const { error } = await supabase().from("project_members").delete().eq("project_id", projectId).eq("user_id", userId);
+  const { error, count } = await supabase()
+    .from("project_members")
+    .delete({ count: "exact" })
+    .eq("project_id", projectId)
+    .eq("user_id", userId);
   if (error) return fail(friendlyError(error));
+  if (!count) return fail("Only an Admin can remove people.");
   set({ members: get().members.filter((m) => m.userId !== userId) });
   return ok;
 }

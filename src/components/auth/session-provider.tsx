@@ -77,15 +77,42 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (status === "ready") void loadProject(projectId);
   }, [status, projectId]);
 
-  // Pick up changes made by others when the tab regains focus.
+  // Pick up changes made by others when the tab regains focus — including my own role/access.
   React.useEffect(() => {
     const onFocus = () => {
+      if (useSession.getState().status !== "ready") return;
+      void loadSession();
       const id = useSession.getState().currentProjectId;
-      if (useSession.getState().status === "ready" && id) void loadProject(id, { quiet: true });
+      if (id) void loadProject(id, { quiet: true });
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, []);
+
+  // FR-8.2: when an Admin changes my role (or adds/removes me), apply it straight away:
+  // live via Supabase Realtime, with a slow poll as a fallback if the socket is blocked.
+  const myId = useSession((s) => s.profile?.id ?? null);
+  React.useEffect(() => {
+    if (!myId) return;
+    const sb = supabase();
+    const refresh = () => {
+      void loadSession().then(() => {
+        const id = useSession.getState().currentProjectId;
+        if (id) void loadProject(id, { quiet: true });
+      });
+    };
+    const channel = sb
+      .channel(`my-membership-${myId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "project_members", filter: `user_id=eq.${myId}` }, refresh)
+      .subscribe();
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadSession();
+    }, 120_000);
+    return () => {
+      window.clearInterval(poll);
+      void sb.removeChannel(channel);
+    };
+  }, [myId]);
 
   // Offline outbox: restore queued edits, then send them whenever the connection returns.
   React.useEffect(() => {

@@ -141,6 +141,16 @@ deny "Can't mark milestone paid by hand"   "$(as $PM "update payment_milestones 
 ok "Contractor sees own payments only"     "$(as $CO "select count(*) from payments")" "2"
 ok "SE sees work orders (read-only)"       "$(as $SE "select count(*) from work_orders")" "2"
 
+echo "== Editing roles (FR-8.2)"
+ok "Admin promotes SE → Admin"            "$(as $AD "update project_members set role='admin' where user_id='$SE' and project_id='$PR' returning role")" "admin"
+ok "New role applies to their rights"      "$(as $SE "select app.is_manager('$PR')::text")" "true"
+deny "Contractor role needs a vendor"     "$(as $AD "update project_members set role='contractor' where user_id='$SE' and project_id='$PR'")"
+ok "Non-contractor loses vendor link"      "$(as $AD "update project_members set role='site_engineer', vendor_id='$V1' where user_id='$SE' and project_id='$PR' returning coalesce(vendor_id::text,'none')")" "none"
+deny "Can't demote the only PM"           "$(as $AD "update project_members set role='admin' where user_id='$PM' and project_id='$PR'")"
+deny "Can't remove the only PM"           "$(as $AD "delete from project_members where user_id='$PM' and project_id='$PR'")"
+ok "PM can't change roles (Admin only)"    "$(as $PM "with u as (update project_members set role='admin' where user_id='$SE' and project_id='$PR' returning 1) select count(*) from u")" "0"
+ok "Back to Site Engineer"                 "$(as $AD "update project_members set role='site_engineer' where user_id='$SE' and project_id='$PR' returning role")" "site_engineer"
+
 echo "== Reporting views"
 ok "Phase progress view (weighted)"     "$(as $PM 'select weighted_progress from phase_progress')" "$($P -c "select round(sum(progress*(planned_end-planned_start+1))/sum(planned_end-planned_start+1),1) from activities")"
 echo; echo "RESULT: $pass passed, $fail failed"

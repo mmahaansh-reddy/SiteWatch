@@ -8,6 +8,7 @@ import { Brand } from "@/components/layout/brand";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { ProjectSwitcher, UserSwitcher } from "@/components/layout/switchers";
 import { ThemeToggle } from "@/components/layout/theme";
+import { AccessChangeNotice } from "@/components/auth/access-change-notice";
 import { SyncStatus } from "@/components/offline/sync-status";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -66,7 +67,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 md:p-6">{children}</main>
+        <main className="flex-1 p-4 md:p-6">
+          <AccessChangeNotice />
+          {children}
+        </main>
       </div>
     </div>
   );

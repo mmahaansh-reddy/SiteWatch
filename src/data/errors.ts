@@ -11,7 +11,8 @@ export function friendlyError(error: { message?: string; code?: string; details?
     case "23503":
       return "This is linked to other records, so it can't be changed this way.";
     case "23514":
-      return "Some values aren't valid. Check dates and numbers.";
+      // Our trigger messages are plain sentences; generic check-constraint text isn't.
+      return /violates check constraint/i.test(msg) ? "Some values aren't valid. Check dates and numbers." : msg;
     case "PGRST116":
       return "Record not found, or you don't have access to it.";
   }

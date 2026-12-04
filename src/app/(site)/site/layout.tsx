@@ -1,6 +1,7 @@
 import { Brand } from "@/components/layout/brand";
 import { UserSwitcher } from "@/components/layout/switchers";
 import { ThemeToggle } from "@/components/layout/theme";
+import { AccessChangeNotice } from "@/components/auth/access-change-notice";
 import { SyncStatus } from "@/components/offline/sync-status";
 import { WebViewButton } from "@/components/site/web-view-button";
 
@@ -17,7 +18,10 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
           <UserSwitcher />
         </div>
       </header>
-      <main className="mx-auto w-full max-w-lg flex-1 p-4">{children}</main>
+      <main className="mx-auto w-full max-w-lg flex-1 p-4">
+        <AccessChangeNotice />
+        {children}
+      </main>
     </div>
   );
 }
