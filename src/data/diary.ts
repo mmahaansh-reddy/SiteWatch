@@ -210,6 +210,22 @@ export async function uploadDiaryPhoto(diaryId: string, file: File): Promise<Res
   return ok;
 }
 
+/** Delete a diary entry that is still a draft (author, PM or Admin), with its workforce lines and photos. */
+export async function deleteDiaryDraft(diaryId: string): Promise<Result> {
+  const projectId = useData.getState().projectId;
+  if (!projectId) return fail("No project selected.");
+  const sb = supabase();
+  const { data, error } = await sb.rpc("delete_diary_draft", { p_diary: diaryId });
+  if (error) return fail(friendlyError(error));
+  const paths = (data as string[] | null) ?? [];
+  if (paths.length) await sb.storage.from("project-files").remove(paths);
+  set({
+    entries: get().entries.filter((e) => e.id !== diaryId),
+    photos: get().photos.filter((p) => p.diaryId !== diaryId),
+  });
+  return ok;
+}
+
 /** A progress photo taken or uploaded on a given day (activity or remark photo). */
 export interface DayPhoto {
   id: string;

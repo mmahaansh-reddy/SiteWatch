@@ -110,6 +110,14 @@ ok "Author SE deletes photo on submitted entry" "$(as $SE "with d as (delete fro
 ok "Author SE deletes the photo file"        "$(as $SE "with d as (delete from storage.objects where name='$PR/diary/77777777-0000-0000-0000-000000000001/a.jpg' returning 1) select count(*) from d")" "1"
 ok "SE can't delete other storage files"     "$(as $SE "with d as (delete from storage.objects where name like '$PR/activity/%' returning 1) select count(*) from d")" "0"
 ok "PM deletes a diary photo"                "$(as $PM "with d as (delete from attachments where id='55555555-0000-0000-0000-000000000002' returning 1) select count(*) from d")" "1"
+# deleting drafts
+$P -c "insert into site_diary_entries (id,project_id,entry_date,weather,status,author_id) values ('77777777-0000-0000-0000-000000000002','$PR','2026-11-02','sunny','draft','$SE');
+ insert into diary_labour (project_id,diary_id,trade,headcount) values ('$PR','77777777-0000-0000-0000-000000000002','rcc',5);
+ insert into attachments (project_id,entity_type,entity_id,storage_path,uploaded_by) values ('$PR','diary','77777777-0000-0000-0000-000000000002','$PR/diary/77777777-0000-0000-0000-000000000002/c.jpg','$SE');" >/dev/null
+deny "Can't delete a submitted diary"        "$(as $SE "select delete_diary_draft('77777777-0000-0000-0000-000000000001')")"
+deny "Contractor can't delete a draft"       "$(as $CO "select delete_diary_draft('77777777-0000-0000-0000-000000000002')")"
+ok "Author deletes draft; photo path returned" "$(as $SE "select array_length(delete_diary_draft('77777777-0000-0000-0000-000000000002'),1)")" "1"
+ok "Draft, labour and photo rows gone"       "$($P -c "select (select count(*) from site_diary_entries where id='77777777-0000-0000-0000-000000000002')+(select count(*) from diary_labour where diary_id='77777777-0000-0000-0000-000000000002')+(select count(*) from attachments where entity_id='77777777-0000-0000-0000-000000000002')")" "0"
 
 echo "== Change orders (FR-12.x)"
 ok "Numbering starts at CO-001"          "$(as $PM "select next_change_order_number('$PR')")" "CO-001"

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Camera, Copy, Plus, Sparkles, Trash2 } from "lucide-react";
 
+import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { Field, FormError } from "@/components/common/field";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { importDayPhotos, loadDayActivity, loadDayPhotos, saveDiary, uploadDiaryPhoto, useDiary } from "@/data/diary";
+import { deleteDiaryDraft, importDayPhotos, loadDayActivity, loadDayPhotos, saveDiary, uploadDiaryPhoto, useDiary } from "@/data/diary";
 import { useData } from "@/data/store";
 import {
   draftWorkSummary,
@@ -78,6 +79,7 @@ export function DiaryDialog({
   const [formError, setFormError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<"draft" | "submit" | "fill" | null>(null);
   const [info, setInfo] = React.useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
 
   React.useEffect(() => {
     if (open) {
@@ -291,6 +293,16 @@ export function DiaryDialog({
         </div>
 
         <DialogFooter className="gap-2">
+          {savedId && !submitted ? (
+            <Button
+              variant="outline"
+              className="text-destructive hover:text-destructive sm:mr-auto"
+              disabled={busy !== null}
+              onClick={() => setConfirmDelete(true)}
+            >
+              <Trash2 aria-hidden /> Delete draft
+            </Button>
+          ) : null}
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Close
           </Button>
@@ -310,6 +322,22 @@ export function DiaryDialog({
             {busy === "submit" ? "Submitting…" : submitted ? "Save changes" : "Submit diary"}
           </Button>
         </DialogFooter>
+        <ConfirmDialog
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          title="Delete this draft?"
+          description={`The ${formatDate(form.date)} diary draft, its workforce lines and its photos will be deleted. This can't be undone.`}
+          confirmLabel="Delete"
+          onConfirm={async () => {
+            if (!savedId) return { ok: true };
+            const r = await deleteDiaryDraft(savedId);
+            if (r.ok) {
+              setConfirmDelete(false);
+              onOpenChange(false);
+            }
+            return r;
+          }}
+        />
       </DialogContent>
     </Dialog>
   );
