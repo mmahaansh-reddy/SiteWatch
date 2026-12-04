@@ -94,6 +94,17 @@ deny "Future-dated diary blocked"        "$(as $SE "insert into site_diary_entri
 deny "Submitted can't go back to draft"  "$(as $SE "update site_diary_entries set status='draft' where id='77777777-0000-0000-0000-000000000001'")"
 deny "Contractor can't write diary"      "$(as $CO "insert into site_diary_entries (project_id,entry_date,weather) values ('$PR','2026-11-01','sunny')")"
 ok "Contractor reads diary"              "$(as $CO "select count(*) from site_diary_entries")" "1"
+# diary photos: the entry's author (and PM/Admin) can remove them, also after submission
+$P -c "insert into attachments (id,project_id,entity_type,entity_id,storage_path,uploaded_by) values
+ ('55555555-0000-0000-0000-000000000001','$PR','diary','77777777-0000-0000-0000-000000000001','$PR/diary/77777777-0000-0000-0000-000000000001/a.jpg','$SE'),
+ ('55555555-0000-0000-0000-000000000002','$PR','diary','77777777-0000-0000-0000-000000000001','$PR/diary/77777777-0000-0000-0000-000000000001/b.jpg','$SE');
+ insert into storage.objects (bucket_id,name) values ('project-files','$PR/diary/77777777-0000-0000-0000-000000000001/a.jpg'),('project-files','$PR/diary/77777777-0000-0000-0000-000000000001/b.jpg');" >/dev/null
+ok "Contractor can't delete a diary photo"   "$(as $CO "with d as (delete from attachments where id='55555555-0000-0000-0000-000000000001' returning 1) select count(*) from d")" "0"
+ok "Contractor can't delete the photo file"  "$(as $CO "with d as (delete from storage.objects where name='$PR/diary/77777777-0000-0000-0000-000000000001/a.jpg' returning 1) select count(*) from d")" "0"
+ok "Author SE deletes photo on submitted entry" "$(as $SE "with d as (delete from attachments where id='55555555-0000-0000-0000-000000000001' returning 1) select count(*) from d")" "1"
+ok "Author SE deletes the photo file"        "$(as $SE "with d as (delete from storage.objects where name='$PR/diary/77777777-0000-0000-0000-000000000001/a.jpg' returning 1) select count(*) from d")" "1"
+ok "SE can't delete other storage files"     "$(as $SE "with d as (delete from storage.objects where name like '$PR/activity/%' returning 1) select count(*) from d")" "0"
+ok "PM deletes a diary photo"                "$(as $PM "with d as (delete from attachments where id='55555555-0000-0000-0000-000000000002' returning 1) select count(*) from d")" "1"
 
 echo "== Change orders (FR-12.x)"
 ok "Numbering starts at CO-001"          "$(as $PM "select next_change_order_number('$PR')")" "CO-001"

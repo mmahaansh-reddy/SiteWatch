@@ -210,4 +210,17 @@ export async function uploadDiaryPhoto(diaryId: string, file: File): Promise<Res
   return ok;
 }
 
+/** Remove a diary photo — the entry's author (draft or when editing after submission) or PM / Admin. */
+export async function deleteDiaryPhoto(photoId: string): Promise<Result> {
+  const photo = get().photos.find((p) => p.id === photoId);
+  if (!photo) return fail("Photo not found.");
+  const sb = supabase();
+  const { error, count } = await sb.from("attachments").delete({ count: "exact" }).eq("id", photoId);
+  if (error) return fail(friendlyError(error));
+  if (!count) return fail("You can only remove photos from diary entries you can edit.");
+  await sb.storage.from("project-files").remove([photo.storagePath]);
+  set({ photos: get().photos.filter((p) => p.id !== photoId) });
+  return ok;
+}
+
 export { signedPhotoUrls };
