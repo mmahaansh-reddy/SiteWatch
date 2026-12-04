@@ -4,8 +4,9 @@
 // project with the chosen role, and emails them a one-time link that ALSO signs them in.
 // The link goes to SiteWatch's /auth/confirm (token hash flow), not to Supabase directly.
 //
-// Email is sent over SMTP when these secrets are set (Supabase → Edge Functions → Secrets):
-//   SMTP_USER, SMTP_PASS, SMTP_FROM   (optional: SMTP_HOST=smtp.gmail.com, SMTP_PORT=587, SITE_URL)
+// Email: if the SMTP_USER / SMTP_PASS / SMTP_FROM function secrets are set, this function sends its own
+// HTML email. Otherwise it asks Supabase Auth to send the "Invite user" template through
+// Authentication → Emails → SMTP Settings (template link: {{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite).
 // The link is always returned too, so the Admin can send it on WhatsApp to the saved phone number.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import nodemailer from "npm:nodemailer@6.9.16";
@@ -78,13 +79,40 @@ Deno.serve(async (req) => {
     if (!v) return json({ error: "That vendor doesn't exist." }, 400);
   }
 
-  // ── account + sign-in link ──────────────────────────────────────────────────
-  const { data: existing } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();
+  // ── who is being invited? ───────────────────────────────────────────────────
   const inviterName = callerProfile?.full_name || callerProfile?.email || "Your SiteWatch Admin";
+  const { data: existing } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();
+  let authUser = existing ? (await admin.auth.admin.getUserById(existing.id)).data.user : null;
+  // Has this person ever used SiteWatch? If not, they get an invitation (and a pending-invite record).
+  const hasJoined = !!(authUser?.last_sign_in_at || authUser?.email_confirmed_at);
+  const meta = { invited_by: inviterName, project_name: project.name, role_label: ROLE_LABELS[role] };
+
+  const smtpUser = Deno.env.get("SMTP_USER");
+  const smtpPass = Deno.env.get("SMTP_PASS");
+  const from = Deno.env.get("SMTP_FROM") ?? smtpUser;
+  const ownSmtp = !!(smtpUser && smtpPass && from);
+  let status = "link_only";
+
+  // ── 1. email through Supabase Auth (uses Authentication → Emails → SMTP Settings and the
+  //       "Invite user" template) when this function has no SMTP secrets of its own ──────────
+  if (!ownSmtp && !hasJoined) {
+    if (authUser) {
+      await admin.auth.admin.updateUserById(authUser.id, { user_metadata: { ...(authUser.user_metadata ?? {}), ...meta } });
+    }
+    const inv = await admin.auth.admin.inviteUserByEmail(email, { redirectTo: SITE_URL, data: meta });
+    if (inv.error) status = `failed: ${inv.error.message}`.slice(0, 200);
+    else {
+      status = "sent";
+      authUser = inv.data.user ?? authUser;
+    }
+  }
+
+  // ── 2. the shareable sign-in link (WhatsApp / copy). A magic-link token is separate from the
+  //       invite token, so the emailed link and this one both work. ───────────────────────────
   const link = await admin.auth.admin.generateLink({
-    type: existing ? "magiclink" : "invite",
+    type: authUser ? "magiclink" : "invite",
     email,
-    options: { redirectTo: SITE_URL, data: existing ? undefined : { invited_by: inviterName } },
+    options: { redirectTo: SITE_URL, data: authUser ? undefined : meta },
   });
   if (link.error || !link.data?.user) return json({ error: link.error?.message ?? "Couldn't create the invitation." }, 500);
   const userId = link.data.user.id;
@@ -100,12 +128,8 @@ Deno.serve(async (req) => {
   if (member.error) return json({ error: member.error.message }, 400);
   if (phone) await admin.from("profiles").update({ phone }).eq("id", userId);
 
-  // ── email ───────────────────────────────────────────────────────────────────
-  const smtpUser = Deno.env.get("SMTP_USER");
-  const smtpPass = Deno.env.get("SMTP_PASS");
-  const from = Deno.env.get("SMTP_FROM") ?? smtpUser;
-  let status = "link_only";
-  if (smtpUser && smtpPass && from) {
+  // ── 3. email through this function's own SMTP secrets (custom HTML), when set ────────────
+  if (ownSmtp) {
     const projectLine = [project.name, project.location].filter(Boolean).join(" · ");
     const subject = `${inviterName} invited you to ${project.name} on SiteWatch`;
     const text = [
@@ -143,7 +167,8 @@ If it has expired, open <a href="${SITE_URL}" style="color:#ea580c">${SITE_URL.r
     }
   }
 
-  // ── record the invitation ───────────────────────────────────────────────────
+  // ── record the invitation (only for people who haven't used SiteWatch yet) ────────────────
+  if (!hasJoined) {
   const { data: prev } = await admin
     .from("project_invites")
     .select("send_count, accepted_at")
@@ -165,9 +190,11 @@ If it has expired, open <a href="${SITE_URL}" style="color:#ea580c">${SITE_URL.r
     },
     { onConflict: "project_id,user_id" },
   );
+  }
 
   return json({
-    status, // "sent" | "link_only" | "failed: …"
+    // "sent" | "link_only" | "failed: …" | "active" (already uses SiteWatch; no email needed)
+    status: hasJoined && status === "link_only" ? "active" : status,
     email,
     projectName: project.name,
     phone,

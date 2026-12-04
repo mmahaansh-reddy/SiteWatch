@@ -256,8 +256,20 @@ If "App passwords" isn't offered on a Workspace account, the Workspace admin has
 Click **Save changes**. This also lifts the built-in "2 emails per hour" limit (the "Too many codes requested" error)
 and lets you raise the per-hour limit under Authentication → Rate Limits.
 
-**B. Invitation emails** — sent by the `invite-member` Edge Function, which does **not** read the form above.
-Supabase → Edge Functions → **Secrets** → *Add or replace secrets* → add these rows → **Save**:
+**B. Invitation emails** — sent by the `invite-member` Edge Function. **With only form A filled in, this works:**
+the function asks Supabase Auth to send the **Invite user** template (Authentication → Emails → Templates), which
+goes out through form A's SMTP. That template is set to:
+
+- Subject: `{{ .Data.invited_by }} invited you to {{ .Data.project_name }} on SiteWatch`
+- Button link: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite&next=%2F`
+  (must go to `/auth/confirm`, not `{{ .ConfirmationURL }}`, so the link signs them in to the app).
+  `{{ .Data.role_label }}` gives the role.
+
+The WhatsApp / Copy link is a separate one-time magic-link token, so the emailed link and the WhatsApp link
+both work.
+
+*Optional:* to send the function's own branded HTML email instead, add these Edge Function secrets
+(Supabase → Edge Functions → **Secrets** → *Add or replace secrets* → **Save**):
 
 | Name | Value |
 |---|---|
@@ -369,6 +381,7 @@ Building blocks:
 | 29-Nov-26 | **Supabase Postgres (Mumbai) + Drizzle + Next.js server actions on Vercel bom1** | Relational data, RLS, auth, storage in one service; India data residency |
 | 29-Nov-26 | Stock as a movement ledger; money in paise; composite FKs keep rows inside one project | Auditable stock, exact money, no cross-project leaks |
 | 29-Nov-26 | Contractors may submit invoices; contractors *request* change orders, PM approves | Resolves PRD gaps between FR-2.3/FR-12.1 and §6 |
+| 04-Dec-26 | **RCA — invite emails/WhatsApp not reaching people.** (1) Email sending was only wired to the function's own `SMTP_*` secrets, which were never set; the SMTP details were entered in Auth → SMTP Settings, which the function didn't use → every invite was "link only". (2) Rohan was removed and re-added: his account already existed (made by the first invite), so the app treated him as an existing user, added him directly and called no invite at all — no email, no link, no WhatsApp button, and the pending-invite record had been deleted with the removal. **Fix:** every add now goes through `invite-member`; anyone who has never signed in gets an invitation emailed via Supabase Auth's "Invite user" template (custom subject/body, link to `/auth/confirm`) through the Auth SMTP, plus a separate magic link for WhatsApp; people who already use SiteWatch are added straight away (status "active"). Pending invite rebuilt for Rohan | Invitations must work with the SMTP already configured, and re-adding must re-invite |
 | 04-Dec-26 | **Phone (WhatsApp)** when adding people (and in the row editor). Stored on the profile in E.164 (a bare 10-digit Indian mobile gets +91). The invite result offers **WhatsApp +91 …** that opens a chat with that number and the invite message + sign-in link pre-filled (wa.me click-to-chat; you press Send). Admins set others' numbers through `set_member_phone` (project-scoped, Admin-only) | Most site staff and contractors are reached on WhatsApp first |
 | 04-Dec-26 | **Invitations**: adding an email that has never signed in calls the `invite-member` Edge Function (service role, Admin-only check). It creates the account, adds the membership, records `project_invites`, and emails "*<inviter> invited you to <project>*" with a one-time **Accept & sign in** link to `/auth/confirm` (token-hash flow → session cookie). Email goes out over SMTP once the `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` function secrets are set (Google Workspace app password); until then the Admin gets the link with Copy / WhatsApp / mail-app buttons. Pending invites show "Invited · not signed in yet" with **Re-send**; first sign-in marks them accepted; removing the member withdraws the invite | FR-8.2: people shouldn't have to sign up before being added |
 | 04-Dec-26 | **Edit people's roles** in Users & Audit (pencil on each row; Admin only, not your own row). The change reaches the person's open app immediately (Supabase Realtime on `project_members`, 2-minute poll + on-focus fallback): menus, pages and rights switch, and they see a notice with a link to their new home page. Database keeps ≥ 1 PM per project and clears the vendor link for non-contractors | FR-8.2; access changes must take effect without asking people to sign out |

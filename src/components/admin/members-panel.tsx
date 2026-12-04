@@ -12,7 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { addMember, inviteMember, removeMember, setMemberPhone, updateMember, useData, type InviteResult, type Member } from "@/data/store";
+import { inviteMember, removeMember, setMemberPhone, updateMember, useData, type InviteResult, type Member } from "@/data/store";
 import { ROLES, ROLE_LABELS, type Role } from "@/domain/permissions";
 import { usePermissions } from "@/hooks/use-permissions";
 import { formatDateTime } from "@/lib/dates";
@@ -100,31 +100,18 @@ function MembersInner() {
       setError(ph.error);
       return;
     }
-    const input = { email, role, vendorId: vendorId || null, phone: ph.value };
-    const result = await addMember(input);
-    if (result.ok) {
-      // Already uses SiteWatch: save the number if given.
-      const added = useData.getState().members.find((x) => x.email?.toLowerCase() === email.trim().toLowerCase());
-      if (added && ph.value && added.phone !== ph.value) await setMemberPhone(added.userId, ph.value);
-      setBusy(false);
-      setDone(`${email.trim()} now has the ${ROLE_LABELS[role]} role.`);
-      setEmail("");
-      setPhone("");
-      return;
-    }
-    // Not signed up yet → invite them (account + email with a link that also signs them in).
-    if (result.fieldErrors.email === "Not signed up yet.") {
-      const inv = await inviteMember(input);
-      setBusy(false);
-      if (inv.ok) {
-        setInvite(inv);
-        setEmail("");
-        setPhone("");
-      } else setError(inv.error);
-      return;
-    }
+    // Always through the server: it adds them, and emails an invitation to anyone who hasn't
+    // used SiteWatch yet (including people invited before who never signed in).
+    const inv = await inviteMember({ email, role, vendorId: vendorId || null, phone: ph.value });
     setBusy(false);
-    setError(result.error);
+    if (!inv.ok) {
+      setError(inv.error);
+      return;
+    }
+    setEmail("");
+    setPhone("");
+    if (inv.status === "active" && !inv.phone) setDone(`${inv.email} now has the ${ROLE_LABELS[role]} role.`);
+    else setInvite(inv);
   }
 
   async function resend(m: Member) {
@@ -381,7 +368,7 @@ function InviteOutcome({
 }) {
   const [copied, setCopied] = React.useState(false);
   const message = `${inviter} invited you to "${projectName}" on SiteWatch. Open this link to sign in (no password needed): ${result.link ?? ""}`;
-  const sent = result.status === "sent";
+  const sent = result.status === "sent" || result.status === "active";
   return (
     <div
       role="status"
@@ -391,15 +378,21 @@ function InviteOutcome({
         <Mail className={`mt-0.5 size-4 shrink-0 ${sent ? "text-emerald-600" : "text-amber-600"}`} aria-hidden />
         <p className="flex-1">
           <b>{result.email}</b> is added to the project.{" "}
-          {sent
+          {result.status === "active"
+            ? "They already use SiteWatch, so it's on their screen now."
+            : sent
             ? "Invitation emailed."
             : result.status === "failed"
               ? `The email couldn't be sent (${result.detail ?? "mail server error"}).`
               : "Invitation emails aren't switched on yet."}{" "}
-          {result.phone
+          {result.status === "active"
+            ? result.phone
+              ? `You can also let them know on WhatsApp (${formatPhone(result.phone)}).`
+              : ""
+            : result.phone
             ? `Send the invite on WhatsApp to ${formatPhone(result.phone)} — the link signs them in.`
             : "Send them the link — it signs them in."}{" "}
-          It works once and expires soon; they can always sign in later with their email.
+          {result.status === "active" ? "" : "It works once and expires soon; they can always sign in later with their email."}
         </p>
         <Button size="icon" variant="ghost" aria-label="Dismiss" onClick={onClose}>
           <X />

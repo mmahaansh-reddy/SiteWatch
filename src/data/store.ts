@@ -789,7 +789,7 @@ export async function addMember(input: { email: string; role: Role; vendorId: st
 }
 
 export type InviteResult =
-  | { ok: true; status: "sent" | "link_only" | "failed"; detail?: string; link?: string; email: string; phone: string | null }
+  | { ok: true; status: "sent" | "link_only" | "failed" | "active"; detail?: string; link?: string; email: string; phone: string | null }
   | { ok: false; error: string; fieldErrors: Record<string, string> };
 
 /**
@@ -827,7 +827,7 @@ export async function inviteMember(input: { email: string; role: Role; vendorId:
     ok: true,
     email,
     phone: data?.phone ?? input.phone ?? null,
-    status: status === "sent" ? "sent" : status.startsWith("failed") ? "failed" : "link_only",
+    status: status === "sent" ? "sent" : status === "active" ? "active" : status.startsWith("failed") ? "failed" : "link_only",
     detail: status.startsWith("failed") ? status.replace(/^failed:\s*/, "") : undefined,
     link: data?.link,
   };
