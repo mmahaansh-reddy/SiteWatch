@@ -151,6 +151,17 @@ deny "Can't remove the only PM"           "$(as $AD "delete from project_members
 ok "PM can't change roles (Admin only)"    "$(as $PM "with u as (update project_members set role='admin' where user_id='$SE' and project_id='$PR' returning 1) select count(*) from u")" "0"
 ok "Back to Site Engineer"                 "$(as $AD "update project_members set role='site_engineer' where user_id='$SE' and project_id='$PR' returning role")" "site_engineer"
 
+echo "== Invitations (FR-8.2)"
+$P -c "insert into auth.users (id, email) values ('99999999-0000-0000-0000-000000000009','new.person@example.com')" >/dev/null
+$P -c "insert into project_members (project_id,user_id,role) values ('$PR','99999999-0000-0000-0000-000000000009','site_engineer'); insert into project_invites (project_id,user_id,email,role,invited_by,email_status,send_count) values ('$PR','99999999-0000-0000-0000-000000000009','new.person@example.com','site_engineer','$AD','link_only',1)" >/dev/null
+ok "Admin sees pending invitation"         "$(as $AD "select count(*) from project_invites where accepted_at is null")" "1"
+ok "Invitee sees own invitation"           "$(as 99999999-0000-0000-0000-000000000009 "select email from project_invites")" "new.person@example.com"
+ok "PM doesn't see invitations"            "$(as $PM "select count(*) from project_invites")" "0"
+deny "Nobody writes invites from the app"  "$(as $AD "insert into project_invites (project_id,user_id,email,role) values ('$PR','$SE','x@y.z','site_engineer')")"
+ok "First sign-in accepts the invitation"  "$($P -c "update auth.users set last_sign_in_at=now() where id='99999999-0000-0000-0000-000000000009'" >/dev/null; $P -c "select (accepted_at is not null)::text from project_invites where user_id='99999999-0000-0000-0000-000000000009'")" "true"
+$P -c "insert into auth.users (id, email) values ('99999999-0000-0000-0000-00000000000a','second@example.com'); insert into project_members (project_id,user_id,role) values ('$PR','99999999-0000-0000-0000-00000000000a','site_engineer'); insert into project_invites (project_id,user_id,email,role) values ('$PR','99999999-0000-0000-0000-00000000000a','second@example.com','site_engineer')" >/dev/null
+ok "Removing a member withdraws invite"    "$(as $AD "delete from project_members where user_id='99999999-0000-0000-0000-00000000000a'" >/dev/null; $P -c "select count(*) from project_invites where user_id='99999999-0000-0000-0000-00000000000a'")" "0"
+
 echo "== Reporting views"
 ok "Phase progress view (weighted)"     "$(as $PM 'select weighted_progress from phase_progress')" "$($P -c "select round(sum(progress*(planned_end-planned_start+1))/sum(planned_end-planned_start+1),1) from activities")"
 echo; echo "RESULT: $pass passed, $fail failed"

@@ -42,12 +42,21 @@ export interface Attachment {
   localUrl?: string;
 }
 
+export interface PendingInvite {
+  sentAt: string | null;
+  sendCount: number;
+  /** "sent" | "link_only" | "failed: …" */
+  emailStatus: string | null;
+}
+
 export interface Member {
   userId: string;
   name: string;
   email: string | null;
   role: Role;
   vendorId: string | null;
+  /** Invited but hasn't signed in yet (visible to Admins). */
+  invite?: PendingInvite;
 }
 
 interface DataState extends Omit<DataSnapshot, "version"> {
@@ -122,6 +131,12 @@ export async function loadProject(projectId: string | null, opts: { quiet?: bool
     .eq("project_id", projectId)
     .eq("entity_type", "activity")
     .order("created_at", { ascending: false });
+  // Pending invitations (Admins only — RLS returns nothing for others).
+  const invites = await sb
+    .from("project_invites")
+    .select("user_id, last_sent_at, send_count, email_status")
+    .eq("project_id", projectId)
+    .is("accepted_at", null);
   if (seq !== loadSeq) return; // a newer load started (project switched)
 
   const firstError = [proj, phases, acts, remarks, wos, members, audit, vendors, files].find((r) => r.error)?.error;
@@ -130,13 +145,19 @@ export async function loadProject(projectId: string | null, opts: { quiet?: bool
     return;
   }
 
-  const memberList: Member[] = (members.data ?? []).map((m) => ({
-    userId: m.user_id,
-    name: m.profile?.full_name ?? "Unknown",
-    email: m.profile?.email ?? null,
-    role: m.role,
-    vendorId: m.vendor_id,
-  }));
+  type InviteRow = { user_id: string; last_sent_at: string | null; send_count: number; email_status: string | null };
+  const pending = new Map(((invites.data ?? []) as InviteRow[]).map((i) => [i.user_id, i]));
+  const memberList: Member[] = (members.data ?? []).map((m) => {
+    const inv = pending.get(m.user_id);
+    return {
+      userId: m.user_id,
+      name: m.profile?.full_name ?? "Unknown",
+      email: m.profile?.email ?? null,
+      role: m.role,
+      vendorId: m.vendor_id,
+      invite: inv ? { sentAt: inv.last_sent_at, sendCount: inv.send_count, emailStatus: inv.email_status } : undefined,
+    };
+  });
   const names = new Map(memberList.map((m) => [m.userId, m.name]));
   const workOrders = (wos.data ?? []).map((w) => ({
     id: w.id,
@@ -762,6 +783,50 @@ export async function addMember(input: { email: string; role: Role; vendorId: st
   if (res.error) return fail(friendlyError(res.error));
   await loadProject(projectId, { quiet: true });
   return ok;
+}
+
+export type InviteResult =
+  | { ok: true; status: "sent" | "link_only" | "failed"; detail?: string; link?: string; email: string }
+  | { ok: false; error: string; fieldErrors: Record<string, string> };
+
+/**
+ * FR-8.2: invite someone who hasn't signed in yet. The server function creates their account, adds
+ * them with the role, and emails a one-time link that also signs them in (or returns the link to
+ * share when email isn't set up yet). Also used to re-send an invitation.
+ */
+export async function inviteMember(input: { email: string; role: Role; vendorId: string | null }): Promise<InviteResult> {
+  const projectId = get().projectId;
+  const email = input.email.trim().toLowerCase();
+  if (!projectId) return { ok: false, error: "No project selected.", fieldErrors: {} };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Enter a valid email.", fieldErrors: { email: "Enter a valid email." } };
+  if (input.role === "contractor" && !input.vendorId) {
+    return { ok: false, error: "Choose the contractor's vendor.", fieldErrors: { vendorId: "Required for contractors." } };
+  }
+  const { data, error } = await supabase().functions.invoke("invite-member", {
+    body: { projectId, email, role: input.role, vendorId: input.vendorId },
+  });
+  if (error) {
+    // Function errors carry a JSON body with a readable message.
+    let message = "Couldn't send the invitation. Try again.";
+    try {
+      const ctx = (error as { context?: Response }).context;
+      const body = ctx ? await ctx.json() : null;
+      if (body?.error) message = body.error;
+    } catch {
+      /* keep default */
+    }
+    if (/fetch|network/i.test(error.message)) message = "No connection. Check your internet and try again.";
+    return { ok: false, error: message, fieldErrors: {} };
+  }
+  await loadProject(projectId, { quiet: true });
+  const status = String(data?.status ?? "link_only");
+  return {
+    ok: true,
+    email,
+    status: status === "sent" ? "sent" : status.startsWith("failed") ? "failed" : "link_only",
+    detail: status.startsWith("failed") ? status.replace(/^failed:\s*/, "") : undefined,
+    link: data?.link,
+  };
 }
 
 /** FR-8.2: change someone's role on this project (Admin). Takes effect for them immediately. */

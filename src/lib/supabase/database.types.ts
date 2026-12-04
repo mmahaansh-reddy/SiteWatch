@@ -1768,6 +1768,51 @@ export type Database = {
           },
         ]
       }
+      project_invites: {
+        Row: {
+          accepted_at: string | null
+          email: string
+          email_status: string | null
+          id: string
+          invited_at: string
+          invited_by: string | null
+          last_sent_at: string | null
+          project_id: string
+          role: Database["public"]["Enums"]["member_role"]
+          send_count: number
+          user_id: string
+          vendor_id: string | null
+        }
+        Insert: {
+          accepted_at?: string | null
+          email?: string
+          email_status?: string | null
+          id?: string
+          invited_at?: string
+          invited_by?: string | null
+          last_sent_at?: string | null
+          project_id?: string
+          role?: Database["public"]["Enums"]["member_role"]
+          send_count?: number
+          user_id?: string
+          vendor_id?: string | null
+        }
+        Update: {
+          accepted_at?: string | null
+          email?: string
+          email_status?: string | null
+          id?: string
+          invited_at?: string
+          invited_by?: string | null
+          last_sent_at?: string | null
+          project_id?: string
+          role?: Database["public"]["Enums"]["member_role"]
+          send_count?: number
+          user_id?: string
+          vendor_id?: string | null
+        }
+        Relationships: []
+      }
       projects: {
         Row: {
           baseline_end: string

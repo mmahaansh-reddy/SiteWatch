@@ -26,7 +26,9 @@ export function LoginForm() {
   const [error, setError] = React.useState<string | null>(
     params.get("error") === "link"
       ? "That sign-in link has expired or was opened in a different browser. Request a new one here."
-      : null,
+      : params.get("error") === "invite"
+        ? "That invitation link has expired or was already used. You're still on the project — enter your email below to get a fresh sign-in link."
+        : null,
   );
   const linkMode = SIGN_IN_METHOD === "link";
   const [cooldown, setCooldown] = React.useState(0);
