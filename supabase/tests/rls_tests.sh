@@ -162,6 +162,13 @@ ok "First sign-in accepts the invitation"  "$($P -c "update auth.users set last_
 $P -c "insert into auth.users (id, email) values ('99999999-0000-0000-0000-00000000000a','second@example.com'); insert into project_members (project_id,user_id,role) values ('$PR','99999999-0000-0000-0000-00000000000a','site_engineer'); insert into project_invites (project_id,user_id,email,role) values ('$PR','99999999-0000-0000-0000-00000000000a','second@example.com','site_engineer')" >/dev/null
 ok "Removing a member withdraws invite"    "$(as $AD "delete from project_members where user_id='99999999-0000-0000-0000-00000000000a'" >/dev/null; $P -c "select count(*) from project_invites where user_id='99999999-0000-0000-0000-00000000000a'")" "0"
 
+echo "== Member phone (WhatsApp invites)"
+ok "Admin sets a member's phone"           "$(as $AD "select set_member_phone('$PR','$SE','+91 98765-43210')")" "+919876543210"
+ok "Phone is on their profile"             "$($P -c "select phone from profiles where id='$SE'")" "+919876543210"
+deny "Phone needs a country code"         "$(as $AD "select set_member_phone('$PR','$SE','98765 43210')")"
+deny "PM can't set others' phones"        "$(as $PM "select set_member_phone('$PR','$SE','+919999999999')")"
+ok "Admin can clear a phone"               "$(as $AD "select coalesce(set_member_phone('$PR','$SE',''),'cleared')")" "cleared"
+
 echo "== Reporting views"
 ok "Phase progress view (weighted)"     "$(as $PM 'select weighted_progress from phase_progress')" "$($P -c "select round(sum(progress*(planned_end-planned_start+1))/sum(planned_end-planned_start+1),1) from activities")"
 echo; echo "RESULT: $pass passed, $fail failed"

@@ -12,10 +12,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { addMember, inviteMember, removeMember, updateMember, useData, type InviteResult, type Member } from "@/data/store";
+import { addMember, inviteMember, removeMember, setMemberPhone, updateMember, useData, type InviteResult, type Member } from "@/data/store";
 import { ROLES, ROLE_LABELS, type Role } from "@/domain/permissions";
 import { usePermissions } from "@/hooks/use-permissions";
 import { formatDateTime } from "@/lib/dates";
+import { formatPhone, normalizePhone, whatsappUrl } from "@/lib/phone";
 import { useCurrentProject, useCurrentUser } from "@/stores/session";
 
 /** FR-8.2: Admin adds people to the project and assigns their role. */
@@ -32,6 +33,7 @@ function MembersInner() {
   const members = useData((s) => s.members);
   const vendors = useData((s) => s.vendors);
   const [email, setEmail] = React.useState("");
+  const [phone, setPhone] = React.useState("");
   const [role, setRole] = React.useState<Role>("site_engineer");
   const [vendorId, setVendorId] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -41,28 +43,50 @@ function MembersInner() {
   const [invite, setInvite] = React.useState<Extract<InviteResult, { ok: true }> | null>(null);
   const [resending, setResending] = React.useState<string | null>(null);
   const project = useCurrentProject();
-  const [editing, setEditing] = React.useState<{ userId: string; role: Role; vendorId: string } | null>(null);
+  const [editing, setEditing] = React.useState<{ userId: string; role: Role; vendorId: string; phone: string } | null>(null);
   const [rowError, setRowError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const { can } = usePermissions();
   const canManage = can("users", "edit");
 
+  const vendorName = (id: string | null) => vendors.find((v) => v.id === id)?.name ?? "—";
+
   async function saveRow() {
     if (!editing) return;
     const m = members.find((x) => x.userId === editing.userId);
-    setSaving(true);
-    setRowError(null);
-    const r = await updateMember(editing.userId, editing.role, editing.vendorId || null);
-    setSaving(false);
-    if (!r.ok) {
-      setRowError(r.error);
+    if (!m) return;
+    const ph = normalizePhone(editing.phone);
+    if (!ph.ok) {
+      setRowError(ph.error);
       return;
     }
+    setSaving(true);
+    setRowError(null);
+    const roleChanged = m.role !== editing.role || (m.vendorId ?? "") !== editing.vendorId;
+    if (roleChanged) {
+      const r = await updateMember(editing.userId, editing.role, editing.vendorId || null);
+      if (!r.ok) {
+        setSaving(false);
+        setRowError(r.error);
+        return;
+      }
+    }
+    if ((m.phone ?? null) !== ph.value) {
+      const r = await setMemberPhone(editing.userId, ph.value);
+      if (!r.ok) {
+        setSaving(false);
+        setRowError(r.error);
+        return;
+      }
+    }
+    setSaving(false);
     setEditing(null);
-    setDone(`${m?.name ?? "Their"} role is now ${ROLE_LABELS[editing.role]}. It applies on their screen straight away.`);
+    setDone(
+      roleChanged
+        ? `${m.name}'s role is now ${ROLE_LABELS[editing.role]}. It applies on their screen straight away.`
+        : `Saved ${m.name}'s details.`,
+    );
   }
-
-  const vendorName = (id: string | null) => vendors.find((v) => v.id === id)?.name ?? "—";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -70,12 +94,22 @@ function MembersInner() {
     setError(null);
     setDone(null);
     setInvite(null);
-    const input = { email, role, vendorId: vendorId || null };
+    const ph = normalizePhone(phone);
+    if (!ph.ok) {
+      setBusy(false);
+      setError(ph.error);
+      return;
+    }
+    const input = { email, role, vendorId: vendorId || null, phone: ph.value };
     const result = await addMember(input);
     if (result.ok) {
+      // Already uses SiteWatch: save the number if given.
+      const added = useData.getState().members.find((x) => x.email?.toLowerCase() === email.trim().toLowerCase());
+      if (added && ph.value && added.phone !== ph.value) await setMemberPhone(added.userId, ph.value);
       setBusy(false);
       setDone(`${email.trim()} now has the ${ROLE_LABELS[role]} role.`);
       setEmail("");
+      setPhone("");
       return;
     }
     // Not signed up yet → invite them (account + email with a link that also signs them in).
@@ -85,6 +119,7 @@ function MembersInner() {
       if (inv.ok) {
         setInvite(inv);
         setEmail("");
+        setPhone("");
       } else setError(inv.error);
       return;
     }
@@ -98,7 +133,7 @@ function MembersInner() {
     setError(null);
     setDone(null);
     setInvite(null);
-    const inv = await inviteMember({ email: m.email, role: m.role, vendorId: m.vendorId });
+    const inv = await inviteMember({ email: m.email, role: m.role, vendorId: m.vendorId, phone: m.phone });
     setResending(null);
     if (inv.ok) setInvite(inv);
     else setError(inv.error);
@@ -114,9 +149,20 @@ function MembersInner() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        <form onSubmit={submit} className="grid gap-3 sm:grid-cols-[2fr_1.3fr_1.5fr_auto] sm:items-end" noValidate>
+        <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.8fr_1.3fr_1.2fr_1.4fr_auto] lg:items-end" noValidate>
           <Field label="Email" htmlFor="m-email">
             <Input id="m-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="engineer@company.com" />
+          </Field>
+          <Field label="Phone (WhatsApp)" htmlFor="m-phone">
+            <Input
+              id="m-phone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="98765 43210"
+            />
           </Field>
           <Field label="Role" htmlFor="m-role">
             <NativeSelect id="m-role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
@@ -150,6 +196,7 @@ function MembersInner() {
             <TableRow>
               <TableHead>Name</TableHead>
               <TableHead>Email</TableHead>
+              <TableHead>Phone</TableHead>
               <TableHead>Role</TableHead>
               <TableHead>Vendor</TableHead>
               <TableHead>
@@ -180,6 +227,32 @@ function MembersInner() {
                     ) : null}
                   </TableCell>
                   <TableCell>{m.email ?? "—"}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {isEditing ? (
+                      <Input
+                        aria-label={`Phone for ${m.name}`}
+                        type="tel"
+                        inputMode="tel"
+                        value={editing.phone}
+                        onChange={(e) => setEditing({ ...editing, phone: e.target.value })}
+                        placeholder="98765 43210"
+                        className="h-8 w-40"
+                      />
+                    ) : m.phone ? (
+                      <a
+                        href={whatsappUrl(m.phone, `Hi ${m.name.split(" ")[0]},`)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 underline-offset-2 hover:underline"
+                        title="Open WhatsApp chat"
+                      >
+                        <MessageCircle className="size-3.5 text-emerald-600" aria-hidden />
+                        {formatPhone(m.phone)}
+                      </a>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
                   <TableCell>
                     {isEditing ? (
                       <NativeSelect
@@ -248,7 +321,7 @@ function MembersInner() {
                             size="icon"
                             variant="ghost"
                             aria-label={`Re-send invitation to ${m.name}`}
-                            title="Re-send invitation (new link)"
+                            title={m.phone ? "Re-send invitation (email + WhatsApp link)" : "Re-send invitation (new link)"}
                             disabled={resending === m.userId}
                             onClick={() => void resend(m)}
                           >
@@ -261,7 +334,7 @@ function MembersInner() {
                           aria-label={`Change role for ${m.name}`}
                           title="Change role"
                           onClick={() => {
-                            setEditing({ userId: m.userId, role: m.role, vendorId: m.vendorId ?? "" });
+                            setEditing({ userId: m.userId, role: m.role, vendorId: m.vendorId ?? "", phone: m.phone ? formatPhone(m.phone) : "" });
                             setRowError(null);
                             setDone(null);
                           }}
@@ -294,7 +367,7 @@ function MembersInner() {
   );
 }
 
-/** What happened to an invitation: emailed, or the link to share when email isn't set up yet. */
+/** What happened to an invitation: emailed and/or the link to send on WhatsApp. */
 function InviteOutcome({
   result,
   projectName,
@@ -308,29 +381,25 @@ function InviteOutcome({
 }) {
   const [copied, setCopied] = React.useState(false);
   const message = `${inviter} invited you to "${projectName}" on SiteWatch. Open this link to sign in (no password needed): ${result.link ?? ""}`;
-  if (result.status === "sent") {
-    return (
-      <div role="status" className="flex items-start gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm">
-        <Mail className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden />
-        <p className="flex-1">
-          Invitation emailed to <b>{result.email}</b>. The button in the email signs them in to {projectName}.
-        </p>
-        <Button size="icon" variant="ghost" aria-label="Dismiss" onClick={onClose}>
-          <X />
-        </Button>
-      </div>
-    );
-  }
+  const sent = result.status === "sent";
   return (
-    <div role="status" className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+    <div
+      role="status"
+      className={`space-y-3 rounded-lg border px-4 py-3 text-sm ${sent ? "border-emerald-500/40 bg-emerald-500/10" : "border-amber-500/40 bg-amber-500/10"}`}
+    >
       <div className="flex items-start gap-3">
-        <Mail className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden />
+        <Mail className={`mt-0.5 size-4 shrink-0 ${sent ? "text-emerald-600" : "text-amber-600"}`} aria-hidden />
         <p className="flex-1">
           <b>{result.email}</b> is added to the project.{" "}
-          {result.status === "failed"
-            ? `The email couldn't be sent (${result.detail ?? "mail server error"}).`
-            : "Invitation emails aren't switched on yet."}{" "}
-          Send them this link — it signs them in. It works once and expires soon; they can always sign in later with their email.
+          {sent
+            ? "Invitation emailed."
+            : result.status === "failed"
+              ? `The email couldn't be sent (${result.detail ?? "mail server error"}).`
+              : "Invitation emails aren't switched on yet."}{" "}
+          {result.phone
+            ? `Send the invite on WhatsApp to ${formatPhone(result.phone)} — the link signs them in.`
+            : "Send them the link — it signs them in."}{" "}
+          It works once and expires soon; they can always sign in later with their email.
         </p>
         <Button size="icon" variant="ghost" aria-label="Dismiss" onClick={onClose}>
           <X />
@@ -338,20 +407,22 @@ function InviteOutcome({
       </div>
       {result.link ? (
         <div className="flex flex-wrap items-center gap-2">
-          <code className="bg-background max-w-full flex-1 truncate rounded border px-2 py-1.5 text-xs">{result.link}</code>
+          <Button size="sm" asChild className="bg-emerald-600 text-white hover:bg-emerald-700">
+            <a href={whatsappUrl(result.phone, message)} target="_blank" rel="noreferrer">
+              <MessageCircle aria-hidden /> {result.phone ? `WhatsApp ${formatPhone(result.phone)}` : "WhatsApp (choose contact)"}
+            </a>
+          </Button>
           <Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(message).then(() => setCopied(true))}>
             <Copy aria-hidden /> {copied ? "Copied" : "Copy invite"}
           </Button>
-          <Button size="sm" variant="outline" asChild>
-            <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer">
-              <MessageCircle aria-hidden /> WhatsApp
-            </a>
-          </Button>
-          <Button size="sm" variant="outline" asChild>
-            <a href={`mailto:${result.email}?subject=${encodeURIComponent(`You're invited to ${projectName} on SiteWatch`)}&body=${encodeURIComponent(message)}`}>
-              <Mail aria-hidden /> Email from my app
-            </a>
-          </Button>
+          {!sent ? (
+            <Button size="sm" variant="outline" asChild>
+              <a href={`mailto:${result.email}?subject=${encodeURIComponent(`You're invited to ${projectName} on SiteWatch`)}&body=${encodeURIComponent(message)}`}>
+                <Mail aria-hidden /> Email from my app
+              </a>
+            </Button>
+          ) : null}
+          <code className="bg-background text-muted-foreground w-full truncate rounded border px-2 py-1.5 text-xs">{result.link}</code>
         </div>
       ) : null}
     </div>

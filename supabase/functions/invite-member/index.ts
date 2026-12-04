@@ -6,7 +6,7 @@
 //
 // Email is sent over SMTP when these secrets are set (Supabase → Edge Functions → Secrets):
 //   SMTP_USER, SMTP_PASS, SMTP_FROM   (optional: SMTP_HOST=smtp.gmail.com, SMTP_PORT=587, SITE_URL)
-// Without them the function returns the link so the Admin can share it (copy / WhatsApp).
+// The link is always returned too, so the Admin can send it on WhatsApp to the saved phone number.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import nodemailer from "npm:nodemailer@6.9.16";
 
@@ -43,7 +43,7 @@ Deno.serve(async (req) => {
   if (whoErr || !who.user) return json({ error: "Sign in again." }, 401);
   const caller = who.user;
 
-  let body: { projectId?: string; email?: string; role?: string; vendorId?: string | null };
+  let body: { projectId?: string; email?: string; role?: string; vendorId?: string | null; phone?: string | null };
   try {
     body = await req.json();
   } catch {
@@ -53,6 +53,11 @@ Deno.serve(async (req) => {
   const email = String(body.email ?? "").trim().toLowerCase();
   const role = String(body.role ?? "");
   const vendorId = role === "contractor" ? (body.vendorId ?? null) : null;
+  // WhatsApp number for the invite: E.164 (+countrycode…). Optional.
+  const phone = String(body.phone ?? "").replace(/[\s\-().]/g, "") || null;
+  if (phone && !/^\+[1-9][0-9]{7,14}$/.test(phone)) {
+    return json({ error: "Enter the phone with country code, e.g. +91 98765 43210." }, 400);
+  }
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Enter a valid email." }, 400);
   if (!(role in ROLE_LABELS)) return json({ error: "Choose a role." }, 400);
@@ -93,6 +98,7 @@ Deno.serve(async (req) => {
     .from("project_members")
     .upsert({ project_id: projectId, user_id: userId, role, vendor_id: vendorId, added_by: caller.id }, { onConflict: "project_id,user_id" });
   if (member.error) return json({ error: member.error.message }, 400);
+  if (phone) await admin.from("profiles").update({ phone }).eq("id", userId);
 
   // ── email ───────────────────────────────────────────────────────────────────
   const smtpUser = Deno.env.get("SMTP_USER");
@@ -164,8 +170,9 @@ If it has expired, open <a href="${SITE_URL}" style="color:#ea580c">${SITE_URL.r
     status, // "sent" | "link_only" | "failed: …"
     email,
     projectName: project.name,
+    phone,
     inviterName,
-    // Returned when the email wasn't sent, so the Admin can share it directly.
-    link: status === "sent" ? undefined : url,
+    // The Admin can also share it on WhatsApp (or directly when email isn't set up).
+    link: url,
   });
 });

@@ -2365,6 +2365,7 @@ export type Database = {
     Functions: {
       implement_change_order: { Args: { p_id: string }; Returns: undefined }
       next_change_order_number: { Args: { p_project: string }; Returns: string }
+      set_member_phone: { Args: { p_project: string; p_user: string; p_phone: string }; Returns: string | null }
     }
     Enums: {
       activity_status: "not_started" | "in_progress" | "completed" | "on_hold"

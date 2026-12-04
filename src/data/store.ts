@@ -55,6 +55,8 @@ export interface Member {
   email: string | null;
   role: Role;
   vendorId: string | null;
+  /** WhatsApp number (E.164), used to send invitations. */
+  phone: string | null;
   /** Invited but hasn't signed in yet (visible to Admins). */
   invite?: PendingInvite;
 }
@@ -120,7 +122,7 @@ export async function loadProject(projectId: string | null, opts: { quiet?: bool
     sb.from("activity_remarks").select("*, profiles(full_name)").eq("project_id", projectId).order("created_at", { ascending: false }),
     sb.from("work_orders").select("id, vendor_id, number, contract_value_paise").eq("project_id", projectId),
     sb.from("project_members")
-      .select("user_id, role, vendor_id, profile:profiles!project_members_user_id_fkey(full_name, email)")
+      .select("user_id, role, vendor_id, profile:profiles!project_members_user_id_fkey(full_name, email, phone)")
       .eq("project_id", projectId),
     sb.from("audit_log").select("*").eq("project_id", projectId).order("at", { ascending: false }).limit(25),
     sb.from("vendors").select("*").eq("is_active", true).order("name"),
@@ -153,6 +155,7 @@ export async function loadProject(projectId: string | null, opts: { quiet?: bool
       userId: m.user_id,
       name: m.profile?.full_name ?? "Unknown",
       email: m.profile?.email ?? null,
+      phone: m.profile?.phone ?? null,
       role: m.role,
       vendorId: m.vendor_id,
       invite: inv ? { sentAt: inv.last_sent_at, sendCount: inv.send_count, emailStatus: inv.email_status } : undefined,
@@ -786,7 +789,7 @@ export async function addMember(input: { email: string; role: Role; vendorId: st
 }
 
 export type InviteResult =
-  | { ok: true; status: "sent" | "link_only" | "failed"; detail?: string; link?: string; email: string }
+  | { ok: true; status: "sent" | "link_only" | "failed"; detail?: string; link?: string; email: string; phone: string | null }
   | { ok: false; error: string; fieldErrors: Record<string, string> };
 
 /**
@@ -794,7 +797,7 @@ export type InviteResult =
  * them with the role, and emails a one-time link that also signs them in (or returns the link to
  * share when email isn't set up yet). Also used to re-send an invitation.
  */
-export async function inviteMember(input: { email: string; role: Role; vendorId: string | null }): Promise<InviteResult> {
+export async function inviteMember(input: { email: string; role: Role; vendorId: string | null; phone?: string | null }): Promise<InviteResult> {
   const projectId = get().projectId;
   const email = input.email.trim().toLowerCase();
   if (!projectId) return { ok: false, error: "No project selected.", fieldErrors: {} };
@@ -803,7 +806,7 @@ export async function inviteMember(input: { email: string; role: Role; vendorId:
     return { ok: false, error: "Choose the contractor's vendor.", fieldErrors: { vendorId: "Required for contractors." } };
   }
   const { data, error } = await supabase().functions.invoke("invite-member", {
-    body: { projectId, email, role: input.role, vendorId: input.vendorId },
+    body: { projectId, email, role: input.role, vendorId: input.vendorId, phone: input.phone ?? null },
   });
   if (error) {
     // Function errors carry a JSON body with a readable message.
@@ -823,10 +826,21 @@ export async function inviteMember(input: { email: string; role: Role; vendorId:
   return {
     ok: true,
     email,
+    phone: data?.phone ?? input.phone ?? null,
     status: status === "sent" ? "sent" : status.startsWith("failed") ? "failed" : "link_only",
     detail: status.startsWith("failed") ? status.replace(/^failed:\s*/, "") : undefined,
     link: data?.link,
   };
+}
+
+/** Set (or clear) the WhatsApp number of someone on this project (Admin). */
+export async function setMemberPhone(userId: string, phone: string | null): Promise<Result> {
+  const projectId = get().projectId;
+  if (!projectId) return fail("No project selected.");
+  const { data, error } = await supabase().rpc("set_member_phone", { p_project: projectId, p_user: userId, p_phone: phone ?? "" });
+  if (error) return fail(friendlyError(error), { phone: friendlyError(error) });
+  set({ members: get().members.map((m) => (m.userId === userId ? { ...m, phone: (data as string | null) ?? null } : m)) });
+  return ok;
 }
 
 /** FR-8.2: change someone's role on this project (Admin). Takes effect for them immediately. */
