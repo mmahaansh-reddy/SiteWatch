@@ -223,13 +223,58 @@ every other sidebar module shows an "Under construction" placeholder until its t
 - **Login:** `/login` → email. **Temporarily by link** (Supabase's built-in email can't use custom templates); switches to a **6-digit code** once SMTP is set up — flip `SIGN_IN_METHOD` in `src/lib/auth-config.ts` to `"code"`.
   Middleware (`src/middleware.ts`) sends signed-out visitors to `/login`.
 - **Roles come from the database** (`project_members`); platform admins (`profiles.is_platform_admin`) also get Admin.
-- **Adding people:** they sign in once → an Admin adds them under **Users & Audit → People on this project**.
+- **Adding people:** an Admin adds them under **Users & Audit → People on this project** (email, optional WhatsApp phone, role).
+  Someone who has never signed in is invited: emailed a one-time sign-in link (once SMTP below is set), and the Admin
+  can also send the same link on WhatsApp.
 - **Supabase dashboard settings (manual — not available through the API tools):**
   1. (needs SMTP first) Authentication → Email Templates → **Magic Link** *and* **Confirm signup**: subject `Your SiteWatch sign-in code`,
      body from `supabase/templates/sign-in-code.html` (uses `{{ .Token }}`, no `{{ .ConfirmationURL }}`).
   2. ✅ Done: Site URL `https://sitewatch-hq.vercel.app`; redirect URL `https://sitewatch-hq.vercel.app/**`.
-  3. **Custom SMTP** (Authentication → Emails → SMTP): required before inviting the team — the built-in sender
-     only delivers to Supabase organisation members, a few emails per hour.
+  3. **Email (SMTP)** — two places, same Google account. See 9a.
+
+## 9a. Email setup (SMTP via Google)
+
+SiteWatch sends two kinds of email, configured in two different places. Both use one Gmail / Google Workspace
+address and a **Google App Password** (not the normal password — Google rejects it over SMTP).
+
+**Get the App Password:** sign in as the sending account → <https://myaccount.google.com/apppasswords>
+(2-Step Verification must be on) → name it `SiteWatch` → **Create** → copy the 16-character code.
+If "App passwords" isn't offered on a Workspace account, the Workspace admin has disabled it.
+
+**A. Sign-in emails** — Supabase → Authentication → Emails → **SMTP Settings** → turn on **Enable custom SMTP**:
+
+| Field | Value |
+|---|---|
+| Host | `smtp.gmail.com` |
+| Port | `587` |
+| Username | full sending address, e.g. `you@foxsense.io` |
+| Password | the 16-character App Password |
+| Sender email | same as Username |
+| Sender name | `SiteWatch` |
+| Minimum interval | default, or `10` seconds |
+
+Click **Save changes**. This also lifts the built-in "2 emails per hour" limit (the "Too many codes requested" error)
+and lets you raise the per-hour limit under Authentication → Rate Limits.
+
+**B. Invitation emails** — sent by the `invite-member` Edge Function, which does **not** read the form above.
+Supabase → Edge Functions → **Secrets** → *Add or replace secrets* → add these rows → **Save**:
+
+| Name | Value |
+|---|---|
+| `SMTP_USER` | the sending address, e.g. `you@foxsense.io` |
+| `SMTP_PASS` | the same 16-character App Password |
+| `SMTP_FROM` | `SiteWatch <you@foxsense.io>` |
+| `SMTP_HOST` | *(optional)* defaults to `smtp.gmail.com` |
+| `SMTP_PORT` | *(optional)* defaults to `587` (`465` = SSL) |
+
+No redeploy is needed; the next invite or **Re-send** picks the secrets up. Until they are set, invites are
+"link only": the Admin sees the link with **WhatsApp / Copy invite / Email from my app** buttons.
+
+**Check it worked:** re-send a pending invite (send icon on the person's row) — the result should say
+*"Invitation emailed."* and `project_invites.email_status` becomes `sent` (`failed` shows the mail server's error).
+
+**After SMTP works (optional):** switch sign-in to 6-digit codes — set the email templates in item 1 above, then
+flip `SIGN_IN_METHOD` in `src/lib/auth-config.ts` to `"code"`.
 
 ## 9b. Adding data (what works now)
 
