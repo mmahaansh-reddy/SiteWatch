@@ -92,7 +92,14 @@ export function ActivityDialog({
   }, [open, activity, defaultPhaseId]);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
-    setForm((f) => ({ ...f, [key]: value }));
+    setForm((f) => {
+      const next = { ...f, [key]: value };
+      // Keep "% complete" and "Actual end" in step: below 100 % means not finished (clear the end);
+      // an actual end means finished (100 %).
+      if (key === "progress" && String(value) !== "" && Number(value) < 100) next.actualEnd = "";
+      if (key === "actualEnd" && value) next.progress = "100";
+      return next;
+    });
 
   const projectPhases = phases.filter((p) => p.projectId === projectId).sort((a, b) => a.order - b.order);
   const predecessorOptions = activities.filter((a) => a.projectId === projectId && a.id !== activity?.id);
@@ -237,10 +244,10 @@ export function ActivityDialog({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Actual start" htmlFor="a-as" error={errors.actualStart}>
-              <Input id="a-as" type="date" value={form.actualStart} onChange={(e) => set("actualStart", e.target.value)} aria-invalid={!!errors.actualStart} />
+              <Input id="a-as" type="date" max={todayISO()} value={form.actualStart} onChange={(e) => set("actualStart", e.target.value)} aria-invalid={!!errors.actualStart} />
             </Field>
-            <Field label="Actual end" htmlFor="a-ae" error={errors.actualEnd} hint="Setting this marks the activity 100% complete.">
-              <Input id="a-ae" type="date" value={form.actualEnd} onChange={(e) => set("actualEnd", e.target.value)} aria-invalid={!!errors.actualEnd} />
+            <Field label="Actual end" htmlFor="a-ae" error={errors.actualEnd} hint="Setting this marks the activity 100% complete. Lowering % complete clears it.">
+              <Input id="a-ae" type="date" max={todayISO()} value={form.actualEnd} onChange={(e) => set("actualEnd", e.target.value)} aria-invalid={!!errors.actualEnd} />
             </Field>
             <Field label="% complete" htmlFor="a-prog" error={errors.progress} className="sm:col-span-2">
               <div className="flex flex-wrap items-center gap-2">

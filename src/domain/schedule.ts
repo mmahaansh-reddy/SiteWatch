@@ -118,7 +118,10 @@ export interface ActivityInput {
 }
 
 /** Hard validation — returns field → message. Empty object means valid. */
-export function validateActivity(input: ActivityInput): Partial<Record<keyof ActivityInput, string>> {
+export function validateActivity(
+  input: ActivityInput,
+  opts: { today?: ISODate } = {},
+): Partial<Record<keyof ActivityInput, string>> {
   const errors: Partial<Record<keyof ActivityInput, string>> = {};
   if (!input.name.trim()) errors.name = "Name is required.";
   if (!isValidISODate(input.plannedStart)) errors.plannedStart = "Enter a valid date.";
@@ -138,6 +141,10 @@ export function validateActivity(input: ActivityInput): Partial<Record<keyof Act
   ) {
     errors.actualEnd = "Actual end can't be before actual start.";
   }
+  if (opts.today) {
+    if (input.actualStart && !errors.actualStart && input.actualStart > opts.today) errors.actualStart = "Actual start can't be in the future.";
+    if (input.actualEnd && !errors.actualEnd && input.actualEnd > opts.today) errors.actualEnd = "Actual end can't be in the future.";
+  }
   if (!Number.isFinite(input.progress) || input.progress < 0 || input.progress > 100) {
     errors.progress = "Progress must be 0–100.";
   }
@@ -156,11 +163,25 @@ export function normalizeProgress<T extends DatesOnly>(a: T, today: ISODate): T 
     next.actualEnd = next.actualEnd ?? maxDate(today, next.actualStart);
     next.status = "completed";
   } else if (next.status === "completed") {
-    next.status = "in_progress";
+    next.status = next.progress > 0 || next.actualStart ? "in_progress" : "not_started";
   }
   if (next.progress > 0 && !next.actualStart) next.actualStart = today;
   if (next.status === "not_started" && next.actualStart) next.status = "in_progress";
   return next;
+}
+
+/**
+ * An update that lowers progress below 100 % on a finished activity (without touching the actual end)
+ * reopens it: the old actual end is cleared, so "actual end ⇒ 100 %" doesn't undo the change.
+ */
+export function reconcileProgressPatch<P extends { progress?: number; actualEnd?: ISODate | null }>(
+  before: { progress: number; actualEnd: ISODate | null },
+  patch: P,
+): P {
+  const lowering = patch.progress !== undefined && patch.progress < 100 && patch.progress !== before.progress;
+  const keepsEnd = patch.actualEnd === undefined || (patch.actualEnd ?? null) === before.actualEnd;
+  if (lowering && keepsEnd && before.actualEnd) return { ...patch, actualEnd: null };
+  return patch;
 }
 
 /**

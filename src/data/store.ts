@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 
-import { cloneActivities, normalizeProgress, validateActivity } from "@/domain/schedule";
+import { cloneActivities, normalizeProgress, reconcileProgressPatch, validateActivity } from "@/domain/schedule";
 import type { Role } from "@/domain/permissions";
 import type { ImportPlan } from "@/domain/schedule-csv";
 import type { Activity, Phase, Remark, Trade } from "@/domain/types";
@@ -247,7 +247,7 @@ export interface ActivityDraft {
 }
 
 function validationResult(input: Parameters<typeof validateActivity>[0]): Result | null {
-  const errors = validateActivity(input) as Record<string, string>;
+  const errors = validateActivity(input, { today: todayISO() }) as Record<string, string>;
   const first = Object.values(errors)[0];
   return first ? fail(first, errors) : null;
 }
@@ -281,9 +281,10 @@ export async function createActivity(draft: ActivityDraft): Promise<Result> {
 }
 
 /** Site roles pass only actualStart/actualEnd/progress; the database enforces this too. */
-export async function updateActivity(id: string, patch: Partial<ActivityDraft>): Promise<Result> {
+export async function updateActivity(id: string, rawPatch: Partial<ActivityDraft>): Promise<Result> {
   const before = get().activities.find((a) => a.id === id);
   if (!before) return fail("Activity not found.");
+  const patch = reconcileProgressPatch(before, rawPatch);
   const merged = { ...before, ...patch };
   const invalid = validationResult(merged);
   if (invalid) return invalid;
