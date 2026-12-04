@@ -16,7 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { loadDayActivity, saveDiary, uploadDiaryPhoto, useDiary } from "@/data/diary";
+import { importDayPhotos, loadDayActivity, loadDayPhotos, saveDiary, uploadDiaryPhoto, useDiary } from "@/data/diary";
 import { useData } from "@/data/store";
 import {
   draftWorkSummary,
@@ -101,15 +101,34 @@ export function DiaryDialog({
 
   async function fillFromUpdates() {
     setBusy("fill");
-    const { touched, remarks } = await loadDayActivity(form.date);
+    setInfo(null);
+    const [{ touched, remarks }, dayPhotos] = await Promise.all([loadDayActivity(form.date), loadDayPhotos(form.date)]);
     setBusy(null);
     const text = draftWorkSummary(touched, remarks, form.date);
-    if (!text) {
-      setInfo(`No activity updates or remarks recorded on ${formatDate(form.date)} yet.`);
+    if (!text && dayPhotos.length === 0) {
+      setInfo(`No activity updates, remarks or photos recorded on ${formatDate(form.date)} yet.`);
       return;
     }
-    setInfo(`Added ${touched.length} activity update(s) and ${remarks.length} remark(s). Edit as needed.`);
-    set("workSummary", form.workSummary.trim() ? `${form.workSummary.trim()}\n${text}` : text);
+    if (text) set("workSummary", form.workSummary.trim() ? `${form.workSummary.trim()}\n${text}` : text);
+    const parts = [`${touched.length} activity update(s)`, `${remarks.length} remark(s)`];
+
+    if (dayPhotos.length > 0) {
+      // Photos belong to a saved entry: save the draft first if this is a new one.
+      const id = savedId ?? (await save(false));
+      if (!id) {
+        setInfo(`Found ${dayPhotos.length} photo(s) — fix the highlighted fields, then press Fill again to add them.`);
+        return;
+      }
+      setBusy("fill");
+      const r = await importDayPhotos(id, dayPhotos);
+      setBusy(null);
+      if (!r.ok) {
+        setInfo(`Added ${parts.join(" and ")}. Photos couldn't be added: ${r.error}`);
+        return;
+      }
+      parts.push(r.skipped ? `${r.added} photo(s) (${r.skipped} already here)` : `${r.added} photo(s)`);
+    }
+    setInfo(`Added ${parts.join(", ")}. Edit as needed.`);
   }
 
   async function save(submit: boolean): Promise<string | null> {

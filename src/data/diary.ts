@@ -210,6 +210,92 @@ export async function uploadDiaryPhoto(diaryId: string, file: File): Promise<Res
   return ok;
 }
 
+/** A progress photo taken or uploaded on a given day (activity or remark photo). */
+export interface DayPhoto {
+  id: string;
+  storagePath: string;
+  fileName: string | null;
+  activityName: string | null;
+}
+
+/** FR-10.2: progress photos from that day's activity updates and remarks (uploaded or taken that day, IST). */
+export async function loadDayPhotos(date: string): Promise<DayPhoto[]> {
+  const { projectId, activities, remarks } = useData.getState();
+  if (!projectId) return [];
+  const { from, to } = istDayRange(date);
+  const { data } = await supabase()
+    .from("attachments")
+    .select("id, entity_type, entity_id, storage_path, file_name")
+    .eq("project_id", projectId)
+    .in("entity_type", ["activity", "remark"])
+    .eq("kind", "photo")
+    .or(`and(created_at.gte.${from},created_at.lt.${to}),and(taken_at.gte.${from},taken_at.lt.${to})`)
+    .order("created_at", { ascending: true });
+  const nameOf = (type: string, id: string) => {
+    const activityId = type === "remark" ? remarks.find((r) => r.id === id)?.activityId : id;
+    return activities.find((a) => a.id === activityId)?.name ?? null;
+  };
+  return (data ?? []).map((f) => ({
+    id: f.id,
+    storagePath: f.storage_path,
+    fileName: f.file_name,
+    activityName: nameOf(f.entity_type, f.entity_id),
+  }));
+}
+
+/**
+ * Copy the day's progress photos into a diary entry (each copied once — re-filling skips ones
+ * already there). Copies the file, so deleting it from the diary leaves the activity photo alone.
+ */
+export async function importDayPhotos(
+  diaryId: string,
+  photos: DayPhoto[],
+): Promise<{ ok: true; added: number; skipped: number } | { ok: false; error: string }> {
+  const projectId = useData.getState().projectId;
+  if (!projectId) return { ok: false, error: "No project selected." };
+  const sb = supabase();
+  const already = get()
+    .photos.filter((p) => p.diaryId === diaryId)
+    .map((p) => p.storagePath);
+  let added = 0;
+  let skipped = 0;
+  let lastError: string | null = null;
+  for (const p of photos) {
+    if (already.some((path) => path.includes(`/from-${p.id}.`))) {
+      skipped++;
+      continue;
+    }
+    const ext = p.storagePath.split(".").pop() || "jpg";
+    const dest = `${projectId}/diary/${diaryId}/from-${p.id}.${ext}`;
+    const copied = await sb.storage.from("project-files").copy(p.storagePath, dest);
+    if (copied.error && !/exists/i.test(copied.error.message)) {
+      lastError = friendlyError(copied.error);
+      continue;
+    }
+    const id = crypto.randomUUID();
+    const ins = await sb.from("attachments").insert({
+      id,
+      project_id: projectId,
+      entity_type: "diary",
+      entity_id: diaryId,
+      kind: "photo",
+      storage_path: dest,
+      file_name: p.fileName,
+      caption: p.activityName ? `From ${p.activityName}` : null,
+      uploaded_by: me() ?? undefined,
+    });
+    if (ins.error) {
+      if (ins.error.code === "23505") skipped++;
+      else lastError = friendlyError(ins.error);
+      continue;
+    }
+    added++;
+    set({ photos: [...get().photos, { id, diaryId, storagePath: dest, fileName: p.fileName, createdAt: new Date().toISOString() }] });
+  }
+  if (added === 0 && lastError) return { ok: false, error: lastError };
+  return { ok: true, added, skipped };
+}
+
 /** Remove a diary photo — the entry's author (draft or when editing after submission) or PM / Admin. */
 export async function deleteDiaryPhoto(photoId: string): Promise<Result> {
   const photo = get().photos.find((p) => p.id === photoId);
