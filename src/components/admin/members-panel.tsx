@@ -385,13 +385,17 @@ function InviteOutcome({
             : result.status === "failed"
               ? `The email couldn't be sent (${result.detail ?? "mail server error"}).`
               : "Invitation emails aren't switched on yet."}{" "}
-          {result.status === "active"
-            ? result.phone
-              ? `You can also let them know on WhatsApp (${formatPhone(result.phone)}).`
-              : ""
-            : result.phone
-            ? `Send the invite on WhatsApp to ${formatPhone(result.phone)} — the link signs them in.`
-            : "Send them the link — it signs them in."}{" "}
+          {result.whatsapp === "sent"
+            ? `Invitation sent on WhatsApp to ${formatPhone(result.phone)}.`
+            : result.whatsapp === "failed"
+              ? `WhatsApp couldn't be sent automatically (${result.whatsappDetail ?? "WhatsApp error"}) — use the button below.`
+              : result.status === "active"
+                ? result.phone
+                  ? `You can also let them know on WhatsApp (${formatPhone(result.phone)}).`
+                  : ""
+                : result.phone
+                  ? `Send the invite on WhatsApp to ${formatPhone(result.phone)} — the link signs them in.`
+                  : "Send them the link — it signs them in."}{" "}
           {result.status === "active" ? "" : "It works once and expires soon; they can always sign in later with their email."}
         </p>
         <Button size="icon" variant="ghost" aria-label="Dismiss" onClick={onClose}>

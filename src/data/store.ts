@@ -789,7 +789,17 @@ export async function addMember(input: { email: string; role: Role; vendorId: st
 }
 
 export type InviteResult =
-  | { ok: true; status: "sent" | "link_only" | "failed" | "active"; detail?: string; link?: string; email: string; phone: string | null }
+  | {
+      ok: true;
+      status: "sent" | "link_only" | "failed" | "active";
+      detail?: string;
+      link?: string;
+      email: string;
+      phone: string | null;
+      /** Automatic WhatsApp: sent, no number, WhatsApp Business not connected yet, or failed. */
+      whatsapp: "sent" | "no_phone" | "not_set_up" | "failed";
+      whatsappDetail?: string;
+    }
   | { ok: false; error: string; fieldErrors: Record<string, string> };
 
 /**
@@ -823,6 +833,7 @@ export async function inviteMember(input: { email: string; role: Role; vendorId:
   }
   await loadProject(projectId, { quiet: true });
   const status = String(data?.status ?? "link_only");
+  const wa = String(data?.whatsapp ?? "not_set_up");
   return {
     ok: true,
     email,
@@ -830,6 +841,8 @@ export async function inviteMember(input: { email: string; role: Role; vendorId:
     status: status === "sent" ? "sent" : status === "active" ? "active" : status.startsWith("failed") ? "failed" : "link_only",
     detail: status.startsWith("failed") ? status.replace(/^failed:\s*/, "") : undefined,
     link: data?.link,
+    whatsapp: wa === "sent" ? "sent" : wa === "no_phone" ? "no_phone" : wa.startsWith("failed") ? "failed" : "not_set_up",
+    whatsappDetail: wa.startsWith("failed") ? wa.replace(/^failed:\s*/, "") : undefined,
   };
 }
 

@@ -282,6 +282,33 @@ both work.
 No redeploy is needed; the next invite or **Re-send** picks the secrets up. Until they are set, invites are
 "link only": the Admin sees the link with **WhatsApp / Copy invite / Email from my app** buttons.
 
+**C. WhatsApp invites (automatic)** — sent by `invite-member` through Meta's **WhatsApp Business Platform
+(Cloud API)** when these Edge Function secrets are set. Until then the invite result offers a
+**WhatsApp +91 …** button that opens the chat with the message pre-filled (you press Send).
+
+1. **Meta setup** (business.facebook.com → WhatsApp Manager, or developers.facebook.com → your app → WhatsApp):
+   a business portfolio, a WhatsApp Business account, and a **phone number used only for this**
+   (it can't be on the normal WhatsApp / WhatsApp Business app at the same time). Add a payment method.
+2. **Create a message template** — name `sitewatch_invite`, category **Utility**, language **English (en)**:
+   - Body: `Hi, {{1}} has added you to {{2}} on SiteWatch as {{3}}. Tap the button below to accept and sign in. No password is needed, and the link works once.`
+     (samples: `Mahaansh`, `Foxsense project`, `Contractor`)
+   - Button: **Visit website**, text `Accept & sign in`, URL type **Dynamic**,
+     URL `https://sitewatch-hq.vercel.app/auth/wa/{{1}}` (sample: `magiclink.abc123`).
+   Wait for it to be **Approved**.
+3. **Edge Function secrets:**
+
+| Name | Value |
+|---|---|
+| `WHATSAPP_TOKEN` | a **permanent** access token (System User token with `whatsapp_business_messaging`) |
+| `WHATSAPP_PHONE_NUMBER_ID` | the *Phone number ID* (not the phone number) from WhatsApp Manager → API setup |
+| `WHATSAPP_TEMPLATE` | *(optional)* defaults to `sitewatch_invite` |
+| `WHATSAPP_TEMPLATE_LANG` | *(optional)* defaults to `en` |
+
+Cost (India): each delivered Utility template is billed by Meta per message (about ₹0.15 at the time of writing).
+The button opens `/auth/wa/<type>.<token>`, which hands the one-time token to `/auth/confirm` and signs them in.
+Result is stored in `project_invites.whatsapp_status` (`sent` / `no_phone` / `not_set_up` / `failed: …`).
+"Sent" means Meta accepted it; delivery failures (e.g. number not on WhatsApp) only show in WhatsApp Manager.
+
 **Check it worked:** re-send a pending invite (send icon on the person's row) — the result should say
 *"Invitation emailed."* and `project_invites.email_status` becomes `sent` (`failed` shows the mail server's error).
 

@@ -7,7 +7,11 @@
 // Email: if the SMTP_USER / SMTP_PASS / SMTP_FROM function secrets are set, this function sends its own
 // HTML email. Otherwise it asks Supabase Auth to send the "Invite user" template through
 // Authentication → Emails → SMTP Settings (template link: {{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite).
-// The link is always returned too, so the Admin can send it on WhatsApp to the saved phone number.
+// WhatsApp: if WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID are set (WhatsApp Business Platform / Cloud API),
+// the invite is also sent automatically to the person's WhatsApp number as the approved template
+// WHATSAPP_TEMPLATE (default "sitewatch_invite", language WHATSAPP_TEMPLATE_LANG, default "en"):
+//   body {{1}} inviter, {{2}} project, {{3}} role; URL button https://sitewatch-hq.vercel.app/auth/wa/{{1}}
+// The link is always returned too, so the Admin can also share it by hand.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import nodemailer from "npm:nodemailer@6.9.16";
 
@@ -167,6 +171,46 @@ If it has expired, open <a href="${SITE_URL}" style="color:#ea580c">${SITE_URL.r
     }
   }
 
+  // ── 4. WhatsApp (automatic), when the WhatsApp Business Platform is connected ─────────────
+  const { data: target } = await admin.from("profiles").select("phone").eq("id", userId).maybeSingle();
+  const waTo = (phone ?? target?.phone ?? "").replace(/^\+/, "");
+  const waToken = Deno.env.get("WHATSAPP_TOKEN");
+  const waPhoneId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
+  let whatsapp = !waTo ? "no_phone" : !(waToken && waPhoneId) ? "not_set_up" : "sent";
+  if (whatsapp === "sent") {
+    try {
+      const res = await fetch(`https://graph.facebook.com/${Deno.env.get("WHATSAPP_API_VERSION") ?? "v23.0"}/${waPhoneId}/messages`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${waToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to: waTo,
+          type: "template",
+          template: {
+            name: Deno.env.get("WHATSAPP_TEMPLATE") ?? "sitewatch_invite",
+            language: { code: Deno.env.get("WHATSAPP_TEMPLATE_LANG") ?? "en" },
+            components: [
+              {
+                type: "body",
+                parameters: [
+                  { type: "text", text: inviterName },
+                  { type: "text", text: project.name },
+                  { type: "text", text: ROLE_LABELS[role] },
+                ],
+              },
+              // Button URL = https://<site>/auth/wa/{{1}}; {{1}} = "<type>.<token hash>" (URL-safe).
+              { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: `${verification_type}.${hashed_token}` }] },
+            ],
+          },
+        }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) whatsapp = `failed: ${out?.error?.error_user_msg ?? out?.error?.message ?? res.statusText}`.slice(0, 200);
+    } catch (e) {
+      whatsapp = `failed: ${(e as Error).message}`.slice(0, 200);
+    }
+  }
+
   // ── record the invitation (only for people who haven't used SiteWatch yet) ────────────────
   if (!hasJoined) {
   const { data: prev } = await admin
@@ -186,6 +230,7 @@ If it has expired, open <a href="${SITE_URL}" style="color:#ea580c">${SITE_URL.r
       last_sent_at: new Date().toISOString(),
       send_count: (prev?.send_count ?? 0) + 1,
       email_status: status,
+      whatsapp_status: whatsapp,
       accepted_at: prev?.accepted_at ?? null,
     },
     { onConflict: "project_id,user_id" },
@@ -197,7 +242,9 @@ If it has expired, open <a href="${SITE_URL}" style="color:#ea580c">${SITE_URL.r
     status: hasJoined && status === "link_only" ? "active" : status,
     email,
     projectName: project.name,
-    phone,
+    phone: phone ?? target?.phone ?? null,
+    // "sent" | "no_phone" | "not_set_up" | "failed: …"
+    whatsapp,
     inviterName,
     // The Admin can also share it on WhatsApp (or directly when email isn't set up).
     link: url,
