@@ -4,6 +4,8 @@
 (Foxsense Innovations – Founder's Office, 24 Jul 2026).
 Reference project: *Proposed Commercial Building for M/S. Foxsense, Vellanaipatti Road, Coimbatore.*
 
+> **New project?** See [9c. Setting up a new project — what to add first](#9c-setting-up-a-new-project--what-to-add-first-plain-language-guide).
+>
 > **Status:** T0–T4 ✅ · T6 ✅ · Role-based access ✅ · **Supabase backend live** (real logins, shared data, RLS) → T7 next.
 > **Delivery target:** feature-complete front-end in **2 weeks** (by ~03 Dec 2026), deployed on Vercel.
 
@@ -339,6 +341,39 @@ their own activities), validation (dates, 0–100 %), soft predecessor warnings 
 baseline dates kept when plans change, 100 % ⇔ completed with an actual end date, audit entry per change.
 
 Data lives in Supabase and is shared by everyone on the project, filtered by role.
+
+## 9c. Setting up a new project — what to add first (plain-language guide)
+
+Some things in SiteWatch point to other things by **name**: the schedule names the contractor,
+and the BOQ names the activity. So the thing being pointed to has to exist first. Follow this
+order and nothing gets rejected.
+
+Only two things can be uploaded in bulk from a spreadsheet (CSV file): the **Schedule** and the
+**BOQ**. Everything else is typed in.
+
+| Step | What to do | Where | Why it comes here |
+|---|---|---|---|
+| **1** | **Create the project** — name, location, dates | Project switcher (top bar) → *New project* | Everything else lives inside a project. |
+| **2** | **Add your contractors / vendors**, one by one | **Vendors** → *Add vendor* | The schedule file can say which contractor does each job, but only if that contractor is already in SiteWatch. Work orders and payments need them too. |
+| **3** | **Add your team** — site engineers, contractors, admins (email, WhatsApp number, role) | **Users & Audit** → *People on this project* | They get an invite email with a sign-in link. A contractor must be linked to their company from step 2. (Can also be done later.) |
+| **4** | **Upload the Schedule** (`sitewatch-programme.csv`) | **Activities** → *Import CSV* | Creates all the floors/phases and activities in one go. Everything money-related hangs off these activities. |
+| **5** | **Upload the BOQ** (`sitewatch-boq-template.csv`) | **Budget & BOQ** → *Import CSV* | Every BOQ line must belong to an activity from step 4. Only the activity and the rate (or lump-sum amount) are required. |
+| **6** | **Add work orders** — one per contractor agreement (value, retention, which activities it covers) | **Payment Schedule** → *+ Work order* | Needs the contractor (step 2) and the activities (step 4). |
+| **7** | **Add payment milestones** — e.g. "30% when the first floor slab is done" | **Payment Schedule** → *+ Milestone* | Linked to a work order (step 6) and an activity. It turns **Due** by itself when that activity reaches 100%. |
+
+**After setup** it's day-to-day work: update activity progress and photos, fill the site diary,
+submit and approve invoices against BOQ lines, and raise change orders when something changes.
+
+**Before you upload — check your files**
+- Download the template from the *Import CSV* window and keep its column names.
+- Dates as `2026-07-01` (or `01-07-2026` / `1-Jul-26`).
+- In the BOQ file, activity names must be spelled exactly as in the schedule (capital/small letters don't matter).
+- Every upload shows a **preview** first: rows with a problem are listed with the reason, and nothing is saved until you confirm.
+
+**If something went in the wrong order**
+- *BOQ rows rejected with "activity isn't in the Schedule"* → upload the schedule (or add the missing activity), then upload the same BOQ file again.
+- *Contractor not linked on an activity* (warning in the preview) → add the vendor, then open the activity and choose the contractor.
+- Uploading the same file twice is safe: existing activities (same phase + name) and existing BOQ codes are skipped.
 
 ## 10. Database (Supabase Postgres) — live and connected
 
