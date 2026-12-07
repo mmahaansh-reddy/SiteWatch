@@ -405,13 +405,58 @@ export function cashflow(
 
 /* ───────────────────────────── validation ───────────────────────────── */
 
-export function validateBoqItem(i: Pick<BoqItem, "code" | "description" | "unit" | "baselineQty" | "baselineRate" | "actualQty">) {
+/**
+ * BOQ lines: only the Activity and the Rate are required. Everything else has a default —
+ * quantity 1 and unit "LS" (lump sum), description / phase / trade from the activity, code auto-numbered.
+ */
+export const LUMP_SUM_UNIT = "LS";
+
+export interface BoqInput {
+  code: string;
+  description: string;
+  unit: string;
+  trade: Trade | "";
+  phaseId: string | null;
+  activityId: string | null;
+  /** Quantity as typed; empty = lump sum (1). */
+  qtyText: string;
+}
+
+export function applyBoqDefaults(
+  i: BoqInput,
+  ctx: { activities: Pick<Activity, "id" | "name" | "phaseId" | "trade">[]; nextCode: string },
+): { code: string; description: string; unit: string; trade: Trade; phaseId: string | null; activityId: string | null; baselineQty: number } {
+  const act = ctx.activities.find((a) => a.id === i.activityId);
+  const lumpSum = i.qtyText.trim() === "";
+  return {
+    code: i.code.trim() || ctx.nextCode,
+    description: i.description.trim() || act?.name || "",
+    unit: i.unit.trim() || (lumpSum ? LUMP_SUM_UNIT : "nos"),
+    trade: i.trade || act?.trade || "general",
+    phaseId: i.phaseId || act?.phaseId || null,
+    activityId: i.activityId,
+    baselineQty: lumpSum ? 1 : Number(i.qtyText),
+  };
+}
+
+/** Next free "B-###" code. */
+export function nextBoqCode(existing: Pick<BoqItem, "code">[]): string {
+  const max = Math.max(0, ...existing.map((b) => (/^B-(\d+)$/i.exec(b.code.trim()) ? Number(b.code.trim().slice(2)) : 0)));
+  return `B-${String(max + 1).padStart(3, "0")}`;
+}
+
+export function validateBoqItem(
+  i: Pick<BoqItem, "code" | "description" | "unit" | "baselineQty" | "baselineRate" | "actualQty"> & {
+    activityId: string | null;
+    /** The rate box was left empty. */
+    rateMissing?: boolean;
+  },
+) {
   const e: Record<string, string> = {};
-  if (!i.code.trim()) e.code = "Give the line a code (e.g. 2.4.1).";
-  if (!i.description.trim()) e.description = "Describe the item.";
-  if (!i.unit.trim()) e.unit = "Unit is required (cum, sqm, kg, nos…).";
+  if (!i.activityId) e.activityId = "Choose the activity this line belongs to.";
+  if (i.rateMissing) e.baselineRate = "Enter the rate (for a lump sum, the total amount).";
+  else if (!Number.isFinite(i.baselineRate) || i.baselineRate < 0) e.baselineRate = "Rate can't be negative.";
   if (!Number.isFinite(i.baselineQty) || i.baselineQty < 0) e.baselineQty = "Quantity can't be negative.";
-  if (!Number.isFinite(i.baselineRate) || i.baselineRate < 0) e.baselineRate = "Rate can't be negative.";
   if (!Number.isFinite(i.actualQty) || i.actualQty < 0) e.actualQty = "Executed quantity can't be negative.";
   return e;
 }
@@ -479,6 +524,7 @@ const COLS: Record<string, string[]> = {
 export const BOQ_TEMPLATE = [
   ["Code", "Description", "Trade", "Phase", "Activity", "Unit", "Qty", "Rate (₹)"],
   ["3.1", "M25 RCC for columns and slab", "RCC", "First Floor", "Column & roof slab RCC — First Floor", "cum", "185", "6800"],
+  ["", "", "", "", "Concealed plumbing wall conduits - stilt floor", "", "", "250000"],
 ];
 
 export function planBoqImport(
@@ -491,40 +537,40 @@ export function planBoqImport(
     const n = h.trim().toLowerCase();
     for (const [k, aliases] of Object.entries(COLS)) if (idx[k] === undefined && aliases.includes(n)) idx[k] = i;
   });
-  const missingColumns = ["description", "unit", "qty", "rate"].filter((k) => idx[k] === undefined).map((k) => k[0]!.toUpperCase() + k.slice(1));
+  const missingColumns = ["activity", "rate"].filter((k) => idx[k] === undefined).map((k) => k[0]!.toUpperCase() + k.slice(1));
   if (missingColumns.length) return { rows: [], missingColumns, valid: 0 };
   const get = (r: string[], k: string) => (idx[k] === undefined ? "" : (r[idx[k]!] ?? "").trim());
   const num = (s: string) => Number(s.replace(/[₹,\s]/g, ""));
   const existing = new Set(ctx.existing.map((e) => e.code.trim().toLowerCase()));
   const seen = new Set<string>();
-  let auto = 1;
+  let auto = Number(nextBoqCode(ctx.existing).slice(2));
   const rows = body.map((r, n): BoqImportRow => {
     const errors: string[] = [];
     const warnings: string[] = [];
     let code = get(r, "code");
-    if (!code) {
-      code = `B-${String(auto++).padStart(3, "0")}`;
-      warnings.push(`No code — numbered ${code}.`);
-    }
-    const description = get(r, "description");
-    if (!description) errors.push("Description is missing.");
-    const unit = get(r, "unit");
-    if (!unit) errors.push("Unit is missing.");
-    const qty = num(get(r, "qty"));
-    const rateR = num(get(r, "rate"));
-    if (!Number.isFinite(qty) || qty < 0) errors.push(`Quantity "${get(r, "qty")}" isn't a number.`);
-    if (!Number.isFinite(rateR) || rateR < 0) errors.push(`Rate "${get(r, "rate")}" isn't a number.`);
-    let trade = parseTrade(get(r, "trade"));
+    if (!code) code = `B-${String(auto++).padStart(3, "0")}`;
+    const actName = get(r, "activity");
+    const act = actName ? ctx.activities.find((a) => a.name.trim().toLowerCase() === actName.trim().toLowerCase()) : undefined;
+    if (!actName) errors.push("Activity is missing.");
+    else if (!act) errors.push(`Activity "${actName}" isn't in the Schedule — add it there first (or fix the name).`);
+    const rateText = get(r, "rate");
+    const rateR = num(rateText);
+    if (!rateText) errors.push("Rate is missing.");
+    else if (!Number.isFinite(rateR) || rateR < 0) errors.push(`Rate "${rateText}" isn't a number.`);
+    const qtyText = get(r, "qty");
+    const qty = qtyText === "" ? 1 : num(qtyText);
+    if (!Number.isFinite(qty) || qty < 0) errors.push(`Quantity "${qtyText}" isn't a number.`);
+    const description = get(r, "description") || act?.name || "";
+    const unit = get(r, "unit") || (qtyText === "" ? LUMP_SUM_UNIT : "nos");
+    const tradeText = get(r, "trade");
+    let trade: Trade | null = tradeText ? parseTrade(tradeText) : (act?.trade ?? "general");
     if (!trade) {
-      warnings.push(`Unknown trade "${get(r, "trade")}" — set to General.`);
+      warnings.push(`Unknown trade "${tradeText}" — set to General.`);
       trade = "general";
     }
     const phaseName = get(r, "phase");
     const phase = phaseName ? ctx.phases.find((p) => p.name.toLowerCase() === phaseName.toLowerCase()) : undefined;
-    if (phaseName && !phase) warnings.push(`Phase "${phaseName}" not found — left blank.`);
-    const actName = get(r, "activity");
-    const act = actName ? ctx.activities.find((a) => a.name.toLowerCase() === actName.toLowerCase()) : undefined;
-    if (actName && !act) warnings.push(`Activity "${actName}" not found — left blank.`);
+    if (phaseName && !phase) warnings.push(`Phase "${phaseName}" not found — using the activity's phase.`);
     const key = code.toLowerCase();
     const duplicate = existing.has(key);
     if (duplicate) warnings.push("Code already in the BOQ — will be skipped.");

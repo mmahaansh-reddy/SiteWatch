@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { importBoq, saveBoqItem, useMoney } from "@/data/money";
 import { useData } from "@/data/store";
-import { amountOf, BOQ_TEMPLATE, planBoqImport, validateBoqItem, type BoqItem, type BoqImportRow } from "@/domain/budget";
+import { amountOf, applyBoqDefaults, nextBoqCode, BOQ_TEMPLATE, planBoqImport, validateBoqItem, type BoqItem, type BoqImportRow } from "@/domain/budget";
 import { parseCsv, toCsv } from "@/domain/schedule-csv";
 import { TRADE_LABELS, TRADES, type Trade } from "@/domain/types";
 import { formatINR } from "@/lib/money";
@@ -33,7 +33,7 @@ export function BoqItemDialog({ open, onOpenChange, item }: { open: boolean; onO
   const blank = {
     code: "",
     description: "",
-    trade: "rcc" as Trade,
+    trade: "" as Trade | "",
     phaseId: "",
     activityId: "",
     unit: "",
@@ -63,31 +63,35 @@ export function BoqItemDialog({ open, onOpenChange, item }: { open: boolean; onO
         actualQty: String(item.actualQty),
       });
     } else {
-      const max = Math.max(0, ...boq.map((b) => Number(b.code.replace(/[^\d]/g, "")) || 0));
-      setF({ ...blank, code: boq.length ? `B-${String(max + 1).padStart(3, "0")}` : "B-001" });
+      setF({ ...blank });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, item]);
 
   const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
   const phaseActs = activities.filter((a) => !f.phaseId || a.phaseId === f.phaseId);
-  const qty = Number(f.qty || 0);
+  const qty = f.qty.trim() === "" ? 1 : Number(f.qty);
   const rate = Math.round(Number(f.rate || 0) * 100);
   const coChanged = item && (item.currentQty !== item.baselineQty || item.currentRate !== item.baselineRate);
 
   async function save() {
     const draft = {
-      code: f.code,
-      description: f.description,
-      trade: f.trade,
-      phaseId: f.phaseId || null,
-      activityId: f.activityId || null,
-      unit: f.unit,
-      baselineQty: qty,
+      ...applyBoqDefaults(
+        {
+          code: f.code,
+          description: f.description,
+          unit: f.unit,
+          trade: f.trade,
+          phaseId: f.phaseId || null,
+          activityId: f.activityId || null,
+          qtyText: f.qty,
+        },
+        { activities, nextCode: nextBoqCode(boq.filter((b) => b.id !== item?.id)) },
+      ),
       baselineRate: rate,
       actualQty: Number(f.actualQty || 0),
     };
-    const v = validateBoqItem(draft);
+    const v = validateBoqItem({ ...draft, rateMissing: f.rate.trim() === "" });
     setErrors(v);
     if (Object.keys(v).length) return;
     setBusy(true);
@@ -103,21 +107,23 @@ export function BoqItemDialog({ open, onOpenChange, item }: { open: boolean; onO
         <DialogHeader>
           <DialogTitle>{item ? `BOQ line ${item.code}` : "New BOQ line"}</DialogTitle>
           <DialogDescription>
-            Estimated quantity × unit rate is the line&apos;s baseline budget. Approved change orders adjust the current budget, never the baseline.
+            Only the activity and the rate are required. Leave quantity empty for a lump sum (1 LS). Quantity × rate is the
+            line&apos;s baseline budget; approved change orders adjust the current budget, never the baseline.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
           <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
-            <Field label="Code" htmlFor="b-code" error={errors.code}>
-              <Input id="b-code" value={f.code} onChange={(e) => set("code", e.target.value)} />
+            <Field label="Code (optional)" htmlFor="b-code" error={errors.code}>
+              <Input id="b-code" value={f.code} onChange={(e) => set("code", e.target.value)} placeholder={item ? "" : nextBoqCode(boq)} />
             </Field>
-            <Field label="Description" htmlFor="b-desc" error={errors.description}>
-              <Input id="b-desc" value={f.description} onChange={(e) => set("description", e.target.value)} placeholder="e.g. M25 RCC for columns and roof slab" />
+            <Field label="Description (optional)" htmlFor="b-desc" error={errors.description}>
+              <Input id="b-desc" value={f.description} onChange={(e) => set("description", e.target.value)} placeholder="Defaults to the activity name" />
             </Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Trade" htmlFor="b-trade">
+            <Field label="Trade (optional)" htmlFor="b-trade">
               <NativeSelect id="b-trade" value={f.trade} onChange={(e) => set("trade", e.target.value)}>
+                <option value="">Same as activity</option>
                 {TRADES.map((t) => (
                   <option key={t} value={t}>
                     {TRADE_LABELS[t]}
@@ -125,9 +131,9 @@ export function BoqItemDialog({ open, onOpenChange, item }: { open: boolean; onO
                 ))}
               </NativeSelect>
             </Field>
-            <Field label="Phase" htmlFor="b-phase">
+            <Field label="Phase (optional)" htmlFor="b-phase">
               <NativeSelect id="b-phase" value={f.phaseId} onChange={(e) => setF((s) => ({ ...s, phaseId: e.target.value, activityId: "" }))}>
-                <option value="">—</option>
+                <option value="">All phases</option>
                 {phases.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -135,7 +141,7 @@ export function BoqItemDialog({ open, onOpenChange, item }: { open: boolean; onO
                 ))}
               </NativeSelect>
             </Field>
-            <Field label="Activity" htmlFor="b-act">
+            <Field label="Activity *" htmlFor="b-act" error={errors.activityId}>
               <NativeSelect
                 id="b-act"
                 value={f.activityId}
@@ -144,7 +150,7 @@ export function BoqItemDialog({ open, onOpenChange, item }: { open: boolean; onO
                   setF((s) => ({ ...s, activityId: e.target.value, phaseId: a?.phaseId ?? s.phaseId, trade: a?.trade ?? s.trade }));
                 }}
               >
-                <option value="">—</option>
+                <option value="">Choose activity…</option>
                 {phaseActs.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
@@ -154,18 +160,18 @@ export function BoqItemDialog({ open, onOpenChange, item }: { open: boolean; onO
             </Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-4">
-            <Field label="Unit" htmlFor="b-unit" error={errors.unit}>
-              <Input id="b-unit" value={f.unit} onChange={(e) => set("unit", e.target.value)} placeholder="cum" list="units" />
+            <Field label="Unit (optional)" htmlFor="b-unit" error={errors.unit}>
+              <Input id="b-unit" value={f.unit} onChange={(e) => set("unit", e.target.value)} placeholder="LS" list="units" />
               <datalist id="units">
                 {["cum", "sqm", "rmt", "kg", "MT", "nos", "bags", "LS", "item"].map((u) => (
                   <option key={u} value={u} />
                 ))}
               </datalist>
             </Field>
-            <Field label="Est. quantity" htmlFor="b-qty" error={errors.baselineQty}>
-              <Input id="b-qty" type="number" inputMode="decimal" min={0} value={f.qty} onChange={(e) => set("qty", e.target.value)} />
+            <Field label="Quantity (optional)" htmlFor="b-qty" error={errors.baselineQty}>
+              <Input id="b-qty" type="number" inputMode="decimal" min={0} value={f.qty} onChange={(e) => set("qty", e.target.value)} placeholder="1" />
             </Field>
-            <Field label="Unit rate (₹)" htmlFor="b-rate" error={errors.baselineRate}>
+            <Field label="Rate (₹) *" htmlFor="b-rate" error={errors.baselineRate}>
               <Input id="b-rate" type="number" inputMode="decimal" min={0} value={f.rate} onChange={(e) => set("rate", e.target.value)} />
             </Field>
             <Field label="Executed qty" htmlFor="b-act-qty" error={errors.actualQty}>
@@ -241,7 +247,8 @@ export function BoqImportDialog({ open, onOpenChange }: { open: boolean; onOpenC
         <DialogHeader>
           <DialogTitle>Import BOQ from CSV</DialogTitle>
           <DialogDescription>
-            Columns: Code, Description, Trade, Phase, Activity, Unit, Qty, Rate (₹). Description, Unit, Qty and Rate are required.
+            Columns: Code, Description, Trade, Phase, Activity, Unit, Qty, Rate (₹). Only Activity and Rate are required — the
+            activity must already be in the Schedule. Empty Qty = lump sum (1 LS); description, phase and trade default to the activity&apos;s.
           </DialogDescription>
         </DialogHeader>
         {done !== null ? (
