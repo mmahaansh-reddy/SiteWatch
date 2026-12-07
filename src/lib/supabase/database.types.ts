@@ -2009,6 +2009,7 @@ export type Database = {
           name: string
           payment_terms: string | null
           phone: string | null
+          project_id: string
           trade: Database["public"]["Enums"]["trade"]
           updated_at: string
         }
@@ -2024,6 +2025,7 @@ export type Database = {
           name: string
           payment_terms?: string | null
           phone?: string | null
+          project_id: string
           trade: Database["public"]["Enums"]["trade"]
           updated_at?: string
         }
@@ -2039,6 +2041,7 @@ export type Database = {
           name?: string
           payment_terms?: string | null
           phone?: string | null
+          project_id?: string
           trade?: Database["public"]["Enums"]["trade"]
           updated_at?: string
         }

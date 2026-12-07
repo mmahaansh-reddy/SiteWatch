@@ -125,7 +125,7 @@ export async function loadProject(projectId: string | null, opts: { quiet?: bool
       .select("user_id, role, vendor_id, profile:profiles!project_members_user_id_fkey(full_name, email, phone)")
       .eq("project_id", projectId),
     sb.from("audit_log").select("*").eq("project_id", projectId).order("at", { ascending: false }).limit(25),
-    sb.from("vendors").select("*").eq("is_active", true).order("name"),
+    sb.from("vendors").select("*").eq("project_id", projectId).eq("is_active", true).order("name"),
   ]);
   const files = await sb
     .from("attachments")
@@ -722,7 +722,10 @@ export async function saveVendor(id: string | null, draft: VendorDraft): Promise
   const sb = supabase();
   const res = id
     ? await sb.from("vendors").update(row).eq("id", id).select().single()
-    : await sb.from("vendors").insert({ ...row, created_by: me() }).select().single();
+    : projectId
+      ? await sb.from("vendors").insert({ ...row, project_id: projectId, created_by: me() }).select().single()
+      : null;
+  if (!res) return fail("Choose a project first.");
   if (res.error) return fail(friendlyError(res.error));
   const vendorId = res.data.id;
 
@@ -751,7 +754,28 @@ export async function saveVendor(id: string | null, draft: VendorDraft): Promise
   return ok;
 }
 
-/** Vendors are never hard-deleted (invoices and history point at them); they're deactivated. */
+/** Deactivated vendors of the current project (Vendors page → "Show deactivated"). */
+export async function loadInactiveVendors(): Promise<{ id: string; name: string; trade: Trade }[]> {
+  const projectId = get().projectId;
+  if (!projectId) return [];
+  const { data } = await supabase()
+    .from("vendors")
+    .select("id, name, trade")
+    .eq("project_id", projectId)
+    .eq("is_active", false)
+    .order("name");
+  return (data ?? []) as { id: string; name: string; trade: Trade }[];
+}
+
+export async function reactivateVendor(id: string): Promise<Result> {
+  const { error, count } = await supabase().from("vendors").update({ is_active: true }, { count: "exact" }).eq("id", id);
+  if (error) return fail(friendlyError(error));
+  if (!count) return fail("Only this project's PM or Admin can reactivate vendors.");
+  await loadProject(get().projectId, { quiet: true });
+  return ok;
+}
+
+/** Vendors are never hard-deleted (invoices and history point at them); they're deactivated — on this project only. */
 export async function deactivateVendor(id: string): Promise<Result> {
   const { error } = await supabase().from("vendors").update({ is_active: false }).eq("id", id);
   if (error) return fail(friendlyError(error));

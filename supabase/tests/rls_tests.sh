@@ -5,7 +5,7 @@ P="psql -h /tmp -p 5433 -U postgres -d sw -tA -q"
 PM=11111111-1111-1111-1111-111111111111; AD=22222222-2222-2222-2222-222222222222
 SE=33333333-3333-3333-3333-333333333333; CO=44444444-4444-4444-4444-444444444444
 PR=aaaaaaaa-0000-0000-0000-000000000001; PR2=aaaaaaaa-0000-0000-0000-000000000002
-V1=bbbbbbbb-0000-0000-0000-000000000001; V2=bbbbbbbb-0000-0000-0000-000000000002
+V1=bbbbbbbb-0000-0000-0000-000000000001; V3=99999999-0000-0000-0000-000000000003; V2=bbbbbbbb-0000-0000-0000-000000000002
 pass=0; fail=0
 as() { local who=$1; shift; $P -c "begin; set local role authenticated; set local request.jwt.claim.sub='$who'; set local request.jwt.claim.role='authenticated'; $*; commit;" 2>&1; }
 ok()   { if [[ "$2" == "$3" ]]; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1 → got [$2] want [$3]"; fail=$((fail+1)); fi; }
@@ -16,9 +16,10 @@ $P <<SQL
 insert into auth.users (id,email,raw_user_meta_data) values
  ('$PM','pm@fx.in','{"full_name":"Founder Office"}'),('$AD','admin@fx.in','{"full_name":"Admin"}'),
  ('$SE','se@fx.in','{"full_name":"Site Engineer"}'),('$CO','smc@fx.in','{"full_name":"SMC Contractor"}');
-insert into vendors (id,name,trade) values ('$V1','Shree Mahalakshmi and Co.','rcc'),('$V2','Aqua Line Plumbing','plumbing');
 insert into projects (id,code,name,baseline_start,baseline_end) values
  ('$PR','FX-VNP','Foxsense Commercial Building','2026-06-21','2027-09-30'),('$PR2','OTHER','Other site','2027-01-01','2027-12-31');
+insert into vendors (id,project_id,name,trade) values ('$V1','$PR','Shree Mahalakshmi and Co.','rcc'),('$V2','$PR','Aqua Line Plumbing','plumbing'),
+ ('$V3','$PR2','Shree Mahalakshmi and Co.','rcc');
 insert into project_members values ('$PR','$PM','pm',null),('$PR','$AD','admin',null),('$PR','$SE','site_engineer',null),('$PR','$CO','contractor','$V1');
 insert into phases (id,project_id,name,kind) values ('cccccccc-0000-0000-0000-000000000001','$PR','Stilt Floor','floor');
 insert into activities (id,project_id,phase_id,name,trade,planned_start,planned_end,vendor_id,engineer_id) values
@@ -193,6 +194,15 @@ deny "Phone needs a country code"         "$(as $AD "select set_member_phone('$P
 deny "PM can't set others' phones"        "$(as $PM "select set_member_phone('$PR','$SE','+919999999999')")"
 ok "Admin can clear a phone"               "$(as $AD "select coalesce(set_member_phone('$PR','$SE',''),'cleared')")" "cleared"
 
+echo "== Vendors per project"
+ok "Same vendor name allowed on another project" "$($P -c "select count(*) from vendors where name='Shree Mahalakshmi and Co.'")" "2"
+ok "PM sees only this project's vendors"   "$(as $PM "select count(*) from vendors")" "2"
+as $PM "update vendors set is_active=false where id='$V2'" >/dev/null
+ok "Deactivating on one project only"       "$($P -c "select string_agg(id::text||':'||is_active, ',' order by id) from vendors where name like 'Aqua%' or id='$V3'")" "99999999-0000-0000-0000-000000000003:true,bbbbbbbb-0000-0000-0000-000000000002:false"
+ok "Other project's vendor untouched"       "$($P -c "select is_active from vendors where id='$V3'")" "t"
+deny "PM can't edit another project's vendor" "$(as $PM "update vendors set is_active=false where id='$V3' returning 1" | grep -q 1 && echo ok || echo 'ERROR: no rows')"
+deny "Activity can't use another project's vendor" "$(as $PM "update activities set vendor_id='$V3' where id='dddddddd-0000-0000-0000-000000000002'")"
+$P -c "update vendors set is_active=true where id='$V2'" >/dev/null
 echo "== Reporting views"
 ok "Phase progress view (weighted)"     "$(as $PM 'select weighted_progress from phase_progress')" "$($P -c "select round(sum(progress*(planned_end-planned_start+1))/sum(planned_end-planned_start+1),1) from activities")"
 echo; echo "RESULT: $pass passed, $fail failed"

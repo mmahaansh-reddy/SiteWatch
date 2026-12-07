@@ -79,8 +79,8 @@ Deno.serve(async (req) => {
     return json({ error: "Only an Admin can invite people." }, 403);
   }
   if (vendorId) {
-    const { data: v } = await admin.from("vendors").select("id").eq("id", vendorId).maybeSingle();
-    if (!v) return json({ error: "That vendor doesn't exist." }, 400);
+    const { data: v } = await admin.from("vendors").select("id").eq("id", vendorId).eq("project_id", projectId).maybeSingle();
+    if (!v) return json({ error: "That vendor isn't on this project." }, 400);
   }
 
   // ── who is being invited? ───────────────────────────────────────────────────

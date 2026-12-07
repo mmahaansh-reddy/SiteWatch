@@ -29,7 +29,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import * as ops from "@/data/ops";
-import { deactivateVendor, saveVendor, useSnapshot, type VendorDraft } from "@/data/store";
+import { deactivateVendor, loadInactiveVendors, reactivateVendor, saveVendor, useSnapshot, type VendorDraft } from "@/data/store";
 import { TRADES, TRADE_LABELS, type Trade, type Vendor } from "@/domain/types";
 import { useMoney } from "@/data/money";
 import { vendorBalances } from "@/domain/budget";
@@ -67,7 +67,7 @@ function VendorsInner() {
     <>
       <PageHeader
         title="Vendors"
-        description="Vendor and contractor master: trade, contacts, contract value and payment terms (FR-4.1)."
+        description="This project's vendors and contractors: trade, contacts, contract value and payment terms. Each project keeps its own list."
         actions={
           can("vendors", "create") ? (
             <Button onClick={() => setEditing("new")}>
@@ -162,6 +162,8 @@ function VendorsInner() {
         )}
       </Card>
 
+      {can("vendors", "edit") ? <InactiveVendors refreshKey={vendors.length} /> : null}
+
       <VendorDialog vendor={editing} onClose={() => setEditing(null)} />
       <ConfirmDialog
         open={!!deleting}
@@ -170,12 +172,68 @@ function VendorsInner() {
         confirmLabel="Deactivate"
         description={
           deleting
-            ? `"${deleting.name}" will be hidden from lists. Its history, activities and invoices are kept.`
+            ? `"${deleting.name}" will be hidden from this project's lists (other projects aren't affected). Its history, activities and invoices are kept, and you can reactivate it later.`
             : ""
         }
         onConfirm={() => (deleting ? deactivateVendor(deleting.id) : { ok: true as const })}
       />
     </>
+  );
+}
+
+/** Deactivated vendors of this project, with Reactivate. */
+function InactiveVendors({ refreshKey }: { refreshKey: number }) {
+  const [open, setOpen] = React.useState(false);
+  const [list, setList] = React.useState<{ id: string; name: string; trade: Trade }[] | null>(null);
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (open) void loadInactiveVendors().then(setList);
+  }, [open, refreshKey]);
+
+  return (
+    <div className="mt-4 space-y-2">
+      <Button variant="ghost" size="sm" onClick={() => setOpen((o) => !o)}>
+        {open ? "Hide deactivated vendors" : "Show deactivated vendors"}
+      </Button>
+      {open ? (
+        <Card className="gap-0 py-0">
+          {list === null ? (
+            <p className="text-muted-foreground p-4 text-sm">Loading…</p>
+          ) : list.length === 0 ? (
+            <p className="text-muted-foreground p-4 text-sm">No deactivated vendors on this project.</p>
+          ) : (
+            <ul className="divide-y">
+              {list.map((v) => (
+                <li key={v.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                  <span>
+                    <span className="font-medium">{v.name}</span>{" "}
+                    <span className="text-muted-foreground">· {TRADE_LABELS[v.trade]}</span>
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy === v.id}
+                    onClick={async () => {
+                      setBusy(v.id);
+                      setError(null);
+                      const r = await reactivateVendor(v.id);
+                      setBusy(null);
+                      if (r.ok) setList((l) => (l ?? []).filter((x) => x.id !== v.id));
+                      else setError(r.error);
+                    }}
+                  >
+                    {busy === v.id ? "Reactivating…" : "Reactivate"}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {error ? <p className="text-destructive px-4 pb-3 text-sm">{error}</p> : null}
+        </Card>
+      ) : null}
+    </div>
   );
 }
 
