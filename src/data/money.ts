@@ -449,7 +449,7 @@ export async function saveMilestone(id: string | null, d: MilestoneDraft): Promi
   const projectId = pid();
   if (!projectId) return fail("No project selected.");
   if (!d.label.trim()) return fail("Describe the milestone (e.g. 40% on basement roof slab).", { label: "Required." });
-  if (!d.triggerPhaseId === !d.triggerActivityId) return fail("Link it to exactly one phase or activity.", { trigger: "Required." });
+  if (d.triggerPhaseId && d.triggerActivityId) return fail("Link it to a phase or an activity, not both.", { trigger: "Pick one." });
   if (!Number.isFinite(d.amount) || d.amount <= 0) return fail("Amount must be more than zero.", { amount: "Invalid." });
   const row = {
     work_order_id: d.workOrderId,

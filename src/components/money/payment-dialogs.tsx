@@ -192,7 +192,7 @@ export function MilestoneDialog({
   const activities = useData((s) => s.activities);
   const milestones = useMoney((s) => s.milestones);
   const links = useMoney((s) => s.workOrderActivities);
-  const [f, setF] = React.useState({ label: "", pct: "", amount: "", kind: "phase" as "phase" | "activity", phaseId: "", activityId: "" });
+  const [f, setF] = React.useState({ label: "", pct: "", amount: "", kind: "phase" as "phase" | "activity" | "advance", phaseId: "", activityId: "" });
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
@@ -205,7 +205,7 @@ export function MilestoneDialog({
             label: milestone.label,
             pct: milestone.pctOfContract === null ? "" : String(milestone.pctOfContract),
             amount: String(milestone.amount / 100),
-            kind: milestone.triggerActivityId ? "activity" : "phase",
+            kind: milestone.triggerActivityId ? "activity" : milestone.triggerPhaseId ? "phase" : "advance",
             phaseId: milestone.triggerPhaseId ?? "",
             activityId: milestone.triggerActivityId ?? "",
           }
@@ -248,7 +248,8 @@ export function MilestoneDialog({
         <DialogHeader>
           <DialogTitle>{milestone ? "Edit milestone" : "Add payment milestone"}</DialogTitle>
           <DialogDescription>
-            {workOrder.number} · contract {formatINR(workOrder.contractValue)}. It falls due automatically when the linked work is completed.
+            {workOrder.number} · contract {formatINR(workOrder.contractValue)}. It falls due automatically when the linked work is completed
+            — or straight away for an advance.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
@@ -265,12 +266,17 @@ export function MilestoneDialog({
           </div>
           {after > 100 ? <p className="text-destructive text-sm">Milestones would exceed the contract value ({after}%).</p> : null}
           <Field label="Becomes due when" htmlFor="ms-k">
-            <NativeSelect id="ms-k" value={f.kind} disabled={!!locked} onChange={(e) => setF((s) => ({ ...s, kind: e.target.value as "phase" | "activity" }))}>
+            <NativeSelect id="ms-k" value={f.kind} disabled={!!locked} onChange={(e) => setF((s) => ({ ...s, kind: e.target.value as "phase" | "activity" | "advance" }))}>
               <option value="phase">A whole phase is complete</option>
               <option value="activity">An activity is complete</option>
+              <option value="advance">Advance — due straight away (not linked to work)</option>
             </NativeSelect>
           </Field>
-          {f.kind === "phase" ? (
+          {f.kind === "advance" ? (
+            <p className="text-muted-foreground text-sm">
+              Due as soon as it&apos;s added, so it can be approved and paid right away (e.g. mobilisation advance on signing).
+            </p>
+          ) : f.kind === "phase" ? (
             <Field label="Phase" htmlFor="ms-ph">
               <NativeSelect id="ms-ph" value={f.phaseId} disabled={!!locked} onChange={(e) => setF((s) => ({ ...s, phaseId: e.target.value }))}>
                 <option value="">Choose…</option>
@@ -293,7 +299,7 @@ export function MilestoneDialog({
               </NativeSelect>
             </Field>
           )}
-          {f.phaseId || f.activityId ? <p className="text-muted-foreground text-sm">Linked work is {live}% complete now.</p> : null}
+          {f.kind !== "advance" && (f.phaseId || f.activityId) ? <p className="text-muted-foreground text-sm">Linked work is {live}% complete now.</p> : null}
           <FormError message={error} />
         </div>
         <DialogFooter>

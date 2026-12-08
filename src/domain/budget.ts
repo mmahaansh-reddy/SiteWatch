@@ -315,9 +315,13 @@ export function vendorBalances(
 
 /* ───────────────────────────── milestones (FR-14) ───────────────────────────── */
 
+/** An advance: a milestone not tied to any phase or activity — due as soon as it's added. */
+export const isAdvance = (m: Pick<Milestone, "triggerActivityId" | "triggerPhaseId">) => !m.triggerActivityId && !m.triggerPhaseId;
+
 /** Live % completion of a milestone's trigger (FR-14.3). */
 export function triggerProgress(m: Pick<Milestone, "triggerActivityId" | "triggerPhaseId">, activities: Activity[]): number {
   if (m.triggerActivityId) return activities.find((a) => a.id === m.triggerActivityId)?.progress ?? 0;
+  if (!m.triggerPhaseId) return 100; // advance: not tied to work
   return weightedProgress(activities.filter((a) => a.phaseId === m.triggerPhaseId));
 }
 

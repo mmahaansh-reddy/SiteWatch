@@ -146,7 +146,11 @@ function ScheduleTab({ onEditWo }: { onEditWo: (wo: WorkOrder) => void }) {
   const vendorName = (id: string) => vendors.find((v) => v.id === id)?.name ?? "—";
   const woOf = (m: Milestone) => workOrders.find((w) => w.id === m.workOrderId);
   const triggerName = (m: Milestone) =>
-    m.triggerActivityId ? (activities.find((a) => a.id === m.triggerActivityId)?.name ?? "Activity") : `${phases.find((p) => p.id === m.triggerPhaseId)?.name ?? "Phase"} (whole phase)`;
+    m.triggerActivityId
+      ? (activities.find((a) => a.id === m.triggerActivityId)?.name ?? "Activity")
+      : m.triggerPhaseId
+        ? `${phases.find((p) => p.id === m.triggerPhaseId)?.name ?? "Phase"} (whole phase)`
+        : "Advance (not linked to work)";
 
   const shownWos = workOrders.filter((w) => !vendorFilter || w.vendorId === vendorFilter);
   if (workOrders.length === 0) {

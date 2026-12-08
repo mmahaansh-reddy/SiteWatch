@@ -95,7 +95,7 @@ function Detail({
   const threshold = useData((s) => s.projects[0]?.settings.budgetAlertPct ?? 90);
   const spend = actualByItem(money.invoices);
   const boqLines = money.boq.filter((b) => b.activityId === a.id).map((b) => budgetLine(b, spend.get(b.id) ?? 0, threshold));
-  const triggered = money.milestones.filter((m) => m.triggerActivityId === a.id || m.triggerPhaseId === a.phaseId);
+  const triggered = money.milestones.filter((m) => m.triggerActivityId === a.id || (!!m.triggerPhaseId && m.triggerPhaseId === a.phaseId));
   const woVendor = (woId: string) => vendors.find((v) => v.id === money.workOrders.find((w) => w.id === woId)?.vendorId)?.name ?? "";
 
   const own = ops.isOwnActivity(actor, a);
