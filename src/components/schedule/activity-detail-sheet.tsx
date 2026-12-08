@@ -670,12 +670,16 @@ function HistoryList({ activityId }: { activityId: string }) {
 }
 
 /**
- * Update status and % complete right in the activity panel (no need to open Edit).
- * Completed = 100 %; Not started = 0 % with no start date; In progress / On hold keep the % entered.
+ * Update status, % complete and the actual start / finish dates right in the activity panel.
+ * Completed = 100 % with a finish date; Not started = 0 % with no dates; In progress / On hold keep
+ * the % entered and a start date (no finish).
  */
 function QuickStatus({ activity: a }: { activity: Activity }) {
+  const today = todayISO();
   const [status, setStatus] = React.useState<ActivityStatus>(a.status);
   const [pct, setPct] = React.useState(String(a.progress));
+  const [start, setStart] = React.useState(a.actualStart ?? "");
+  const [end, setEnd] = React.useState(a.actualEnd ?? "");
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
@@ -683,15 +687,31 @@ function QuickStatus({ activity: a }: { activity: Activity }) {
   React.useEffect(() => {
     setStatus(a.status);
     setPct(String(a.progress));
+    setStart(a.actualStart ?? "");
+    setEnd(a.actualEnd ?? "");
     setMsg(null);
-  }, [a.id, a.status, a.progress]);
+  }, [a.id, a.status, a.progress, a.actualStart, a.actualEnd]);
+
+  function applyStatus(next: ActivityStatus) {
+    setStatus(next);
+    if (next === "completed") {
+      setPct("100");
+      setStart((v) => v || a.actualStart || (a.plannedStart <= today ? a.plannedStart : today));
+      setEnd((v) => v || (a.plannedEnd <= today ? a.plannedEnd : today));
+    } else if (next === "not_started") {
+      setPct("0");
+      setStart("");
+      setEnd("");
+    } else {
+      setEnd("");
+      setStart((v) => v || a.actualStart || today);
+      if (Number(pct) >= 100) setPct("90");
+    }
+  }
 
   function chooseStatus(next: ActivityStatus) {
-    setStatus(next);
     setMsg(null);
-    if (next === "completed") setPct("100");
-    else if (next === "not_started") setPct("0");
-    else if (Number(pct) >= 100) setPct("90");
+    applyStatus(next);
   }
 
   function choosePct(v: string) {
@@ -699,12 +719,17 @@ function QuickStatus({ activity: a }: { activity: Activity }) {
     setMsg(null);
     const n = Number(v);
     if (v === "" || !Number.isFinite(n)) return;
-    if (n >= 100) setStatus("completed");
-    else if (status === "completed" || (status === "not_started" && n > 0)) setStatus("in_progress");
+    if (n >= 100) applyStatus("completed");
+    else if (status === "completed" || (status === "not_started" && n > 0)) {
+      setStatus("in_progress");
+      setEnd("");
+      setStart((s0) => s0 || a.actualStart || today);
+    }
   }
 
   const n = Number(pct);
-  const changed = status !== a.status || n !== a.progress;
+  const changed =
+    status !== a.status || n !== a.progress || (start || null) !== a.actualStart || (end || null) !== a.actualEnd;
 
   async function save() {
     if (pct === "" || !Number.isFinite(n) || n < 0 || n > 100) {
@@ -715,33 +740,44 @@ function QuickStatus({ activity: a }: { activity: Activity }) {
       setMsg({ tone: "err", text: "100% is Completed — choose Completed, or a lower %." });
       return;
     }
-    const today = todayISO();
+    if (status !== "not_started" && !start) {
+      setMsg({ tone: "err", text: "Enter the actual start date." });
+      return;
+    }
+    if (status === "completed" && !end) {
+      setMsg({ tone: "err", text: "Enter the actual finish date." });
+      return;
+    }
+    if (start > today || end > today) {
+      setMsg({ tone: "err", text: "Actual dates can't be in the future." });
+      return;
+    }
+    if (start && end && end < start) {
+      setMsg({ tone: "err", text: "The finish can't be before the start." });
+      return;
+    }
     const patch =
       status === "completed"
-        ? { progress: 100, status }
+        ? { progress: 100, status, actualStart: start, actualEnd: end }
         : status === "not_started"
           ? { progress: 0, status, actualStart: null, actualEnd: null }
-          : { progress: Math.round(n), status, actualEnd: null, actualStart: a.actualStart ?? today };
+          : { progress: Math.round(n), status, actualStart: start, actualEnd: null };
     setBusy(true);
     const r = await updateActivity(a.id, patch);
     setBusy(false);
     setMsg(r.ok ? { tone: "ok", text: "Saved." } : { tone: "err", text: r.error });
   }
 
+  const field = "border-input bg-background h-9 rounded-md border px-2 text-sm";
   return (
-    <div className="bg-muted/40 mt-2 rounded-lg border p-3">
+    <div className="bg-muted/40 mt-2 space-y-2 rounded-lg border p-3">
       <div className="flex flex-wrap items-end gap-2">
         <label className="grid gap-1 text-xs font-medium">
           Status
-          <select
-            value={status}
-            onChange={(e) => chooseStatus(e.target.value as ActivityStatus)}
-            className="border-input bg-background h-9 rounded-md border px-2 text-sm"
-            aria-label="Status"
-          >
-            {(["not_started", "in_progress", "on_hold", "completed"] as ActivityStatus[]).map((s) => (
-              <option key={s} value={s}>
-                {STATUS_LABELS[s]}
+          <select value={status} onChange={(e) => chooseStatus(e.target.value as ActivityStatus)} className={field} aria-label="Status">
+            {(["not_started", "in_progress", "on_hold", "completed"] as ActivityStatus[]).map((s0) => (
+              <option key={s0} value={s0}>
+                {STATUS_LABELS[s0]}
               </option>
             ))}
           </select>
@@ -756,7 +792,7 @@ function QuickStatus({ activity: a }: { activity: Activity }) {
             step={5}
             value={pct}
             onChange={(e) => choosePct(e.target.value)}
-            className="border-input bg-background h-9 w-20 rounded-md border px-2 text-sm tabular-nums"
+            className={`${field} w-20 tabular-nums`}
             aria-label="Percent complete"
           />
         </label>
@@ -767,11 +803,46 @@ function QuickStatus({ activity: a }: { activity: Activity }) {
             </Button>
           ))}
         </div>
-        <Button size="sm" className="h-9" disabled={!changed || busy} onClick={save}>
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        {status !== "not_started" ? (
+          <label className="grid gap-1 text-xs font-medium">
+            Actual start
+            <input
+              type="date"
+              max={end || today}
+              value={start}
+              onChange={(e) => {
+                setStart(e.target.value);
+                setMsg(null);
+              }}
+              className={field}
+              aria-label="Actual start"
+            />
+          </label>
+        ) : null}
+        {status === "completed" ? (
+          <label className="grid gap-1 text-xs font-medium">
+            Actual finish
+            <input
+              type="date"
+              min={start || undefined}
+              max={today}
+              value={end}
+              onChange={(e) => {
+                setEnd(e.target.value);
+                setMsg(null);
+              }}
+              className={field}
+              aria-label="Actual finish"
+            />
+          </label>
+        ) : null}
+        <Button size="sm" className="ml-auto h-9" disabled={!changed || busy} onClick={save}>
           {busy ? "Saving…" : "Save"}
         </Button>
       </div>
-      {msg ? <p className={`mt-2 text-xs ${msg.tone === "ok" ? "text-emerald-600" : "text-destructive"}`}>{msg.text}</p> : null}
+      {msg ? <p className={`text-xs ${msg.tone === "ok" ? "text-emerald-600" : "text-destructive"}`}>{msg.text}</p> : null}
     </div>
   );
 }
