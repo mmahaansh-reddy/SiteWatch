@@ -62,6 +62,32 @@ echo "== Completion → payment milestone auto-Due (FR-14.2)"
 ok "100% marks completed + actual end"  "$(as $SE "update activities set progress=100 where id='dddddddd-0000-0000-0000-000000000001' returning status||','||(actual_end is not null)")" "completed,true"
 ok "Milestone flipped to due"           "$($P -c "select status from payment_milestones")" "due"
 ok "PM notified"                        "$($P -c "select count(*) from notifications where user_id='$PM' and kind='payment_due'")" "1"
+echo "== Permits & documents"
+D1=d0c00000-0000-0000-0000-000000000001; D2=d0c00000-0000-0000-0000-000000000002; D3=d0c00000-0000-0000-0000-000000000003
+ok "PM adds documents"                     "$(as $PM "insert into documents (id,project_id,vendor_id,category,title) values ('$D1','$PR','$V1','license','Labour licence'),('$D2','$PR','$V2','insurance','Plumber insurance'),('$D3','$PR',null,'drawing','GF plan') returning 1" | grep -c '^ *1$')" "3"
+$P -c "insert into storage.objects (bucket_id,name) values ('project-files','$PR/documents/$D1/v1.pdf'),('project-files','$PR/documents/$D2/v1.pdf'),('project-files','$PR/documents/$D3/v1.pdf'),('project-files','$PR/documents/$D3/v2.pdf')" >/dev/null
+ok "Versions auto-number"                  "$(as $PM "insert into document_versions (project_id,document_id,storage_path,file_name,uploaded_by) values ('$PR','$D3','$PR/documents/$D3/v1.pdf','a.pdf','$PM'),('$PR','$D3','$PR/documents/$D3/v2.pdf','b.pdf','$PM'),('$PR','$D1','$PR/documents/$D1/v1.pdf','l.pdf','$PM'),('$PR','$D2','$PR/documents/$D2/v1.pdf','i.pdf','$PM') returning version" | tr -d ' ' | grep -E '^[0-9]+$' | tr '\n' ',')" "1,2,1,1,"
+ok "Re-upload bumps current version"       "$($P -c "select current_version from documents where id='$D3'")" "2"
+ok "SE sees every document"                "$(as $SE "select count(*) from documents")" "4"
+ok "Contractor sees only own vendor's doc" "$(as $CO "select string_agg(title, ',') from documents")" "Labour licence"
+ok "Contractor opens own document file"    "$(as $CO "select count(*) from storage.objects where name like '$PR/documents/%'")" "1"
+ok "SE opens all document files"           "$(as $SE "select count(*) from storage.objects where name like '$PR/documents/%'")" "4"
+deny "SE can't upload into documents"      "$(as $SE "insert into storage.objects (bucket_id,name) values ('project-files','$PR/documents/x/y.pdf')")"
+ok "SE still uploads other files"          "$(as $SE "insert into storage.objects (bucket_id,name) values ('project-files','$PR/activity/z/p.jpg') returning 1" | grep -c '^ *1$')" "1"
+deny "Contractor can't add documents"      "$(as $CO "insert into documents (project_id,vendor_id,category,title) values ('$PR','$V1','other','x')")"
+ok "PM adds permits"                       "$(as $PM "insert into permits (project_id,permit_type,issuing_authority,applied_on,approved_on,valid_until,status,reminder_days) values
+   ('$PR','Fire NOC','Fire Dept','2026-01-01','2026-02-01',(now() at time zone 'Asia/Kolkata')::date + 10,'approved',null),
+   ('$PR','Lift licence','Electrical Insp.','2025-01-01','2025-02-01',(now() at time zone 'Asia/Kolkata')::date - 2,'approved',15),
+   ('$PR','Building permission','BBMP','2025-01-01','2025-03-01',(now() at time zone 'Asia/Kolkata')::date + 400,'approved',null) returning 1" | grep -c '^ *1$')" "3"
+deny "Validity before approval blocked"    "$(as $PM "insert into permits (project_id,permit_type,issuing_authority,approved_on,valid_until) values ('$PR','x','y','2026-05-01','2026-04-01')")"
+ok "SE reads permits"                      "$(as $SE "select count(*) from permits")" "3"
+ok "Contractor can't read permits"         "$(as $CO "select count(*) from permits")" "0"
+ok "Daily reminder job runs"               "$($P -c "select app.permit_reminders()")" "2"
+ok "Past-validity permit marked expired"   "$($P -c "select status from permits where permit_type='Lift licence'")" "expired"
+ok "PM + Admin reminded (2 permits each)"  "$($P -c "select count(*) from notifications where kind='permit_expiry'")" "4"
+ok "Reminders aren't repeated"             "$($P -c "select app.permit_reminders(); select count(*) from notifications where kind='permit_expiry'" | tail -1)" "4"
+deny "Users can't run the job directly"    "$(as $PM "select app.permit_reminders()")"
+
 echo "== Advance milestones"
 ok "Advance (no trigger) is due at once"     "$(as $PM "insert into payment_milestones (project_id,work_order_id,label,amount_paise) values ('$PR','eeeeeeee-0000-0000-0000-000000000002','Advance 10%',38000000) returning status")" "due"
 deny "Can't link both a phase and an activity" "$(as $PM "insert into payment_milestones (project_id,work_order_id,label,amount_paise,trigger_phase_id,trigger_activity_id) values ('$PR','eeeeeeee-0000-0000-0000-000000000002','x',1,'cccccccc-0000-0000-0000-000000000001','dddddddd-0000-0000-0000-000000000002')")"
@@ -91,7 +117,7 @@ ok "Contractor acknowledges own item"   "$(as $CO "update warranty_items set sta
 deny "Contractor can't change the title" "$(as $CO "update warranty_items set title='Nothing wrong'")"
 
 echo "== Documents, audit, storage"
-ok "Re-uploads auto-version (FR-13.4)"  "$(as $PM "insert into document_versions (project_id,document_id,storage_path,file_name) values ('$PR','66666666-0000-0000-0000-000000000001','$PR/doc/a.pdf','noc.pdf'),('$PR','66666666-0000-0000-0000-000000000001','$PR/doc/b.pdf','noc-v2.pdf')"; $P -c "select current_version from documents")" "2"
+ok "Re-uploads auto-version (FR-13.4)"  "$(as $PM "insert into document_versions (project_id,document_id,storage_path,file_name) values ('$PR','66666666-0000-0000-0000-000000000001','$PR/doc/a.pdf','noc.pdf'),('$PR','66666666-0000-0000-0000-000000000001','$PR/doc/b.pdf','noc-v2.pdf')"; $P -c "select current_version from documents where id='66666666-0000-0000-0000-000000000001'")" "2"
 ok "Audit captured SE progress change"  "$($P -c "select array_to_string(array(select unnest(changed_fields) order by 1),',') from audit_log where table_name='activities' and actor_id='$SE' order by id limit 1")" "actual_start,progress,status"
 deny "Nobody can edit the audit log"    "$(as $PM "delete from audit_log")"
 ok "Member uploads to own project path" "$(as $SE "insert into storage.objects (bucket_id,name) values ('project-files','$PR/activity/p1.jpg') returning 1")" "1"

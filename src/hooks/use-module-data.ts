@@ -4,6 +4,7 @@ import { useEffect } from "react";
 
 import { loadChangeOrders, useChangeOrders } from "@/data/change-orders";
 import { loadDiary, useDiary } from "@/data/diary";
+import { loadRecords, useRecords } from "@/data/documents";
 import { loadMoney, useMoney } from "@/data/money";
 import { useData } from "@/data/store";
 
@@ -34,4 +35,14 @@ export function useMoneyData() {
     if (ready) void loadMoney(projectId, { quiet: true });
   }, [projectId, ready]);
   return useMoney((s) => (s.projectId === projectId ? s.status : "loading"));
+}
+
+/** Permits register + document archive for the current project. */
+export function useRecordsData() {
+  const projectId = useData((s) => s.projectId);
+  const ready = useData((s) => s.ready);
+  useEffect(() => {
+    if (ready) void loadRecords(projectId, { quiet: true });
+  }, [projectId, ready]);
+  return useRecords((s) => (s.projectId === projectId ? s.status : "loading"));
 }
