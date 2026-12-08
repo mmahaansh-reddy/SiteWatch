@@ -4,6 +4,7 @@ import * as React from "react";
 import { AlertTriangle, Download, Mail, MessageCircle, Printer } from "lucide-react";
 
 import { DataReady } from "@/components/common/data-ready";
+import { ExplainTip } from "@/components/common/explain-tip";
 import { StatusBadge } from "@/components/common/status-badge";
 import { TabBar, useHashTab } from "@/components/common/tabs";
 import { PageHeader } from "@/components/layout/page-header";
@@ -30,7 +31,7 @@ import {
   progressMatrix,
 } from "@/domain/reports";
 import { toCsv } from "@/domain/schedule-csv";
-import { displayStatus, weightedProgress } from "@/domain/schedule";
+import { displayStatus, explainSlip, weightedProgress } from "@/domain/schedule";
 import { REMARK_KIND_LABELS, TRADE_LABELS, type Activity, type Remark } from "@/domain/types";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useDiaryData, useMoneyData } from "@/hooks/use-module-data";
@@ -400,7 +401,11 @@ function DelaysTab() {
                   <TableCell>{vendorName(r.activity.vendorId) || "—"}</TableCell>
                   <TableCell className="tabular-nums">{formatDate(r.activity.plannedEnd)}</TableCell>
                   <TableCell className="tabular-nums">{formatDate(r.projectedEnd)}</TableCell>
-                  <TableCell className="text-destructive text-right font-semibold tabular-nums">{r.daysLate}</TableCell>
+                  <TableCell className="text-destructive text-right font-semibold tabular-nums">
+                    <ExplainTip lines={explainSlip(r.activity, today, "plan")} label="Why late">
+                      {r.daysLate}
+                    </ExplainTip>
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">{r.activity.progress}</TableCell>
                 </TableRow>
               ))}

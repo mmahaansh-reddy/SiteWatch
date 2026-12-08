@@ -375,6 +375,39 @@ submit and approve invoices against BOQ lines, and raise change orders when some
 - *Contractor not linked on an activity* (warning in the preview) → add the vendor, then open the activity and choose the contractor.
 - Uploading the same file twice is safe: existing activities (same phase + name) and existing BOQ codes are skipped.
 
+
+## 9d. How "days late" (slip) is worked out
+
+The **Slip** figures on the Activities list (e.g. **+105d**), the *Finish vs current plan / vs baseline* boxes
+in an activity's panel, and the *Critical delays* report all compare a **projected finish** with the
+**planned finish** (or the **baseline finish** for the baseline figure):
+
+> days late = projected finish − planned finish  (negative = early)
+
+The projected finish depends on where the activity stands:
+
+| Situation | Projected finish |
+|---|---|
+| **Finished** (actual end entered) | the actual end date |
+| **Not started**, planned start still ahead | the planned end |
+| **Not started**, planned start already passed | today + its planned duration |
+| **Started but still 0 %** | the later of: planned end, actual start + planned duration, today |
+| **In progress** | today + the days the remaining % will take **at the pace achieved so far** |
+
+**Worked example** — *Basement sides filling*: planned 12–18 Sep 2026; actual start 12 Sep; 80 % complete; today 9 Dec.
+
+1. 12 Sep → 9 Dec = **89 days** (counting both days); 80 % ÷ 89 days ≈ **0.9 % a day**.
+2. Remaining 20 % ÷ 0.9 % a day ≈ **23 days** → projected finish **1 Jan 2027**.
+3. 1 Jan 2027 − 18 Sep 2026 = **105 days late**.
+
+**Hover over (or tap) any slip figure** to see this working for that activity.
+
+**To correct it:**
+- Work actually finished → enter the **Actual finish** date (status box in the panel, or Edit). The projection is replaced by the real date.
+- Still in progress → keep **% complete** current; the projection moves with it.
+- The plan itself changed → change the **Planned end**. *vs current plan* uses the new date; *vs baseline* keeps the original, so the total slippage is still visible.
+- Work paused → mark **On hold**; it's left out of delay alerts and the Critical delays report.
+
 ## 10. Database (Supabase Postgres) — live and connected
 
 **Live project:** `sitewatch` · ref `keenvgpzotmaegmxafcc` · region Mumbai (ap-south-1) · Free plan · Postgres 17.
@@ -443,6 +476,7 @@ Building blocks:
 | 29-Nov-26 | **Supabase Postgres (Mumbai) + Drizzle + Next.js server actions on Vercel bom1** | Relational data, RLS, auth, storage in one service; India data residency |
 | 29-Nov-26 | Stock as a movement ledger; money in paise; composite FKs keep rows inside one project | Auditable stock, exact money, no cross-project leaks |
 | 29-Nov-26 | Contractors may submit invoices; contractors *request* change orders, PM approves | Resolves PRD gaps between FR-2.3/FR-12.1 and §6 |
+| 09-Dec-26 | **Slip explained on hover / tap** — every "days late / early" figure (Activities list Slip & vs-baseline columns, the panel's variance boxes, Critical delays report, Gantt bar tooltip) shows the working: start, % done, pace per day, remaining days, projected finish vs planned/baseline finish, and what to change. Same formula as the number (`explainSlip` beside `projectedEnd`). README §9d documents it with a worked example | "Where did 105 days come from?" shouldn't need asking |
 | 09-Dec-26 | **Reports** (`/reports`): **DPR** for any day — diary (weather, workforce, equipment, visitors, work executed), activities updated, remarks/issues, critical delays and photos — Print / Save as PDF, WhatsApp, Email; **Critical delays** with an adjustable threshold (default from project settings); **Floor × trade** % matrix; **Labour trend** (daily headcount from submitted diaries vs activities in progress, flags < 3 workers per activity); **Budget summary** by phase with an optional date range. Every report prints to PDF (clean print window) and exports to Excel (CSV); "Schedule (Excel)" in the header. Site Engineers and contractors see the DPR only | FR-2.7, FR-5.2, FR-6.2–6.5 |
 | 09-Dec-26 | **Permits & documents** (`/documents`): **Permit register** — type (with common Indian permits suggested), authority, ref, applied / approved / valid-until, status, per-permit reminder lead time, scanned certificate stored as a versioned document; rows show "N days left" / "Expired N days ago" and sort expired → expiring → pending. **Document archive** — upload with type, vendor tag, description, tags; search across title, tags, vendor and file names; filters; version history with open / download; "Upload new version" keeps every earlier one. DB: document files readable only by those who can see the document (contractors: own vendor's), only PM/Admin upload into `documents/`; validity can't precede approval; nightly `app.permit_reminders()` (pg_cron 06:00 IST) marks expired permits and creates `permit_expiry` notifications for PM/Admin within the lead time (deduplicated). 19 new checks (144 total) | FR-9.2, FR-13.1–13.5 |
 | 08-Dec-26 | **Actual start / finish in the quick update** — the panel's status box also takes the actual dates: start for In progress / On hold / Completed, finish for Completed. Choosing Completed pre-fills the planned dates when they're already past (not today), so back-dated completions aren't stamped with today; dates can't be in the future or finish before start | Marking old work complete was recording today's date as the actual dates |

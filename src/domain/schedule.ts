@@ -1,7 +1,7 @@
 /**
  * Schedule rules (PRD §3.1). Pure functions — unit-tested, reusable server-side later.
  */
-import { addDays, diffDays, durationDays, isValidISODate, maxDate } from "@/lib/dates";
+import { addDays, diffDays, durationDays, formatDate, isValidISODate, maxDate } from "@/lib/dates";
 
 import type { Activity, ISODate } from "./types";
 
@@ -43,6 +43,55 @@ export function projectedEnd(a: DatesOnly, today: ISODate): ISODate {
   const ratePerDay = a.progress / elapsed;
   const remainingDays = Math.ceil((100 - a.progress) / ratePerDay);
   return addDays(today, remainingDays);
+}
+
+/**
+ * Plain-language working behind the projected finish and the days late/early — shown as a
+ * tooltip on the slip figures so nobody has to guess where a number came from.
+ */
+export function explainSlip(
+  a: DatesOnly & Partial<Pick<Activity, "baselineEnd">>,
+  today: ISODate,
+  against: "plan" | "baseline" = "plan",
+): string[] {
+  const end = projectedEnd(a, today);
+  const target = against === "baseline" && a.baselineEnd ? a.baselineEnd : a.plannedEnd;
+  const targetLabel = against === "baseline" ? "baseline finish" : "planned finish";
+  const days = diffDays(target, end);
+  const duration = durationDays(a.plannedStart, a.plannedEnd);
+  const lines: string[] = [];
+
+  if (a.actualEnd) {
+    lines.push(`Finished on ${formatDate(a.actualEnd)} (actual finish entered).`);
+  } else if (!a.actualStart) {
+    if (today <= a.plannedStart) {
+      lines.push(`Not started yet and its planned start (${formatDate(a.plannedStart)}) hasn't come, so it's expected to finish as planned: ${formatDate(end)}.`);
+    } else {
+      lines.push(`Not started, though its planned start was ${formatDate(a.plannedStart)}.`);
+      lines.push(`If it starts today and takes its planned ${duration} days, it finishes ${formatDate(end)}.`);
+    }
+  } else if (a.progress <= 0) {
+    lines.push(`Started ${formatDate(a.actualStart)} but still at 0%.`);
+    lines.push(`Assumed to need its planned ${duration} days from the start (and not before today): ${formatDate(end)}.`);
+  } else {
+    const elapsed = Math.max(1, durationDays(a.actualStart, today));
+    const rate = a.progress / elapsed;
+    const remaining = Math.ceil((100 - a.progress) / rate);
+    const r1 = Math.round(rate * 10) / 10;
+    lines.push(`Started ${formatDate(a.actualStart)}: ${a.progress}% done in ${elapsed} day${elapsed === 1 ? "" : "s"} ≈ ${r1}% a day.`);
+    lines.push(`The remaining ${100 - a.progress}% at that pace takes ~${remaining} day${remaining === 1 ? "" : "s"} → projected finish ${formatDate(end)}.`);
+  }
+  lines.push(
+    days > 0
+      ? `${formatDate(end)} vs ${targetLabel} ${formatDate(target)} = ${days} day${days === 1 ? "" : "s"} late.`
+      : days < 0
+        ? `${formatDate(end)} vs ${targetLabel} ${formatDate(target)} = ${-days} day${days === -1 ? "" : "s"} early.`
+        : `Matches the ${targetLabel} (${formatDate(target)}).`,
+  );
+  if (!a.actualEnd && days > 0) {
+    lines.push(a.actualStart ? "If the work is finished, enter the actual finish date; otherwise update % complete or the planned finish." : "Update the planned dates if the plan has changed.");
+  }
+  return lines;
 }
 
 /** Positive = days late against the current plan; negative = ahead (FR-1.5). */

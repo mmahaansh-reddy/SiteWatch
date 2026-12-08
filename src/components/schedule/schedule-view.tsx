@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
+import { ExplainTip } from "@/components/common/explain-tip";
 import { DataReady } from "@/components/common/data-ready";
 import { ProgressBar, StatusBadge } from "@/components/common/status-badge";
 import { PageHeader } from "@/components/layout/page-header";
@@ -50,6 +51,7 @@ import {
   displayStatus,
   projectedEnd,
   projectedFinish,
+  explainSlip,
   slipDays,
   weightedProgress,
   type DisplayStatus,
@@ -471,10 +473,10 @@ function ScheduleInner() {
                                     <StatusBadge status={status} />
                                   </TableCell>
                                   <TableCell className="text-right">
-                                    <Days value={slipDays(a, today)} />
+                                    <Days value={slipDays(a, today)} why={explainSlip(a, today, "plan")} />
                                   </TableCell>
                                   <TableCell className="text-right">
-                                    <Days value={baselineSlipDays(a, today)} />
+                                    <Days value={baselineSlipDays(a, today)} why={explainSlip(a, today, "baseline")} />
                                   </TableCell>
                                   <TableCell className="pr-4">{rowActions(a, i, rows.length)}</TableCell>
                                 </TableRow>
@@ -497,7 +499,11 @@ function ScheduleInner() {
                                 <div className="flex flex-wrap items-center gap-2">
                                   <StatusBadge status={displayStatus(a, today)} />
                                   <ProgressBar value={a.progress} />
-                                  {slip > 0 ? <span className="text-destructive text-xs font-medium">+{slip}d</span> : null}
+                                  {slip > 0 ? (
+                                    <span className="text-destructive text-xs font-medium" title={explainSlip(a, today, "plan").join("\n")}>
+                                      +{slip}d
+                                    </span>
+                                  ) : null}
                                 </div>
                               </button>
                               {rowActions(a, i, rows.length)}
@@ -555,10 +561,20 @@ function ScheduleInner() {
   );
 }
 
-function Days({ value }: { value: number }) {
+function Days({ value, why }: { value: number; why?: string[] }) {
+  const text = value > 0 ? `+${value}d` : value < 0 ? `${value}d` : "0";
   return (
-    <span className={`tabular-nums ${value > 0 ? "text-destructive font-medium" : value < 0 ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`}>
-      {value > 0 ? `+${value}d` : value < 0 ? `${value}d` : "0"}
+    <span
+      className={`tabular-nums ${value > 0 ? "text-destructive font-medium" : value < 0 ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`}
+      onClick={why && value !== 0 ? (e) => e.stopPropagation() : undefined}
+    >
+      {why && value !== 0 ? (
+        <ExplainTip lines={why} label={value > 0 ? "Why late" : "Why early"}>
+          {text}
+        </ExplainTip>
+      ) : (
+        text
+      )}
     </span>
   );
 }

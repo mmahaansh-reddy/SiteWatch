@@ -11,7 +11,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import * as ops from "@/data/ops";
 import { useData } from "@/data/store";
 import { activityBars, ganttRange, ganttTicks, PX_PER_DAY, widthOf, xOf, type GanttZoom } from "@/domain/gantt";
-import { DISPLAY_STATUS_LABELS, displayStatus, projectedEnd, slipDays, weightedProgress, type DisplayStatus } from "@/domain/schedule";
+import { DISPLAY_STATUS_LABELS, displayStatus, explainSlip, projectedEnd, slipDays, weightedProgress, type DisplayStatus } from "@/domain/schedule";
 import { TRADE_LABELS, TRADES, type Activity, type Trade } from "@/domain/types";
 import { usePermissions } from "@/hooks/use-permissions";
 import { formatDate, todayISO } from "@/lib/dates";
@@ -298,6 +298,7 @@ function GanttRow({
     `Planned ${formatDate(a.plannedStart)} → ${formatDate(a.plannedEnd)}`,
     a.actualStart ? `Actual ${formatDate(a.actualStart)} → ${a.actualEnd ? formatDate(a.actualEnd) : `${formatDate(projectedEnd(a, today))} (projected)`}` : null,
     `${a.progress}% · ${DISPLAY_STATUS_LABELS[status]}${slip > 0 ? ` · ${slip}d late` : ""}`,
+    ...(slip !== 0 ? ["", ...explainSlip(a, today, "plan")] : []),
     vendor || null,
   ]
     .filter(Boolean)

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Clock, History, ImageOff, Link2, MessageSquare, Pencil, Trash2, TrendingUp } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
+import { ExplainTip } from "@/components/common/explain-tip";
 import { ProgressBar, StatusBadge } from "@/components/common/status-badge";
 import { PhotoSourceButtons } from "@/components/common/photo-source";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,7 @@ import {
   useData,
   type Attachment,
 } from "@/data/store";
-import { baselineSlipDays, displayStatus, projectedEnd, slipDays } from "@/domain/schedule";
+import { baselineSlipDays, displayStatus, explainSlip, projectedEnd, slipDays } from "@/domain/schedule";
 import { REMARK_KIND_LABELS, STATUS_LABELS, TRADE_LABELS, type Activity, type ActivityStatus, type AuditEntry, type Remark } from "@/domain/types";
 import { useChangeOrderData, useMoneyData } from "@/hooks/use-module-data";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -192,8 +193,8 @@ function Detail({
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <Variance label="vs current plan" days={slip} />
-              <Variance label="vs baseline" days={baseSlip} />
+              <Variance label="vs current plan" days={slip} why={explainSlip(a, today, "plan")} />
+              <Variance label="vs baseline" days={baseSlip} why={explainSlip(a, today, "baseline")} />
             </div>
 
             <div className="space-y-2">
@@ -324,13 +325,16 @@ function DateRow({ label, start, end, endHint }: { label: string; start: string 
   );
 }
 
-function Variance({ label, days }: { label: string; days: number }) {
+function Variance({ label, days, why }: { label: string; days: number; why: string[] }) {
   const tone = days > 0 ? "text-destructive" : days < 0 ? "text-emerald-600 dark:text-emerald-400" : "";
+  const text = days > 0 ? `${days} days late` : days < 0 ? `${-days} days early` : "On time";
   return (
     <div className="rounded-md border px-3 py-2">
       <p className="text-muted-foreground text-xs">Finish {label}</p>
       <p className={`text-lg font-semibold tabular-nums ${tone}`}>
-        {days > 0 ? `${days} days late` : days < 0 ? `${-days} days early` : "On time"}
+        <ExplainTip lines={why} label={`Finish ${label}`}>
+          {text}
+        </ExplainTip>
       </p>
     </div>
   );
