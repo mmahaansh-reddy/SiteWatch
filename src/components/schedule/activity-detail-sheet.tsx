@@ -7,7 +7,6 @@ import { ArrowRight, Clock, History, ImageOff, Link2, MessageSquare, Pencil, Tra
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { ProgressBar, StatusBadge } from "@/components/common/status-badge";
 import { PhotoSourceButtons } from "@/components/common/photo-source";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { CoStatusBadge, signedDays, signedINR } from "@/components/change-orders/change-orders-view";
@@ -20,6 +19,7 @@ import * as ops from "@/data/ops";
 import {
   deleteActivityPhoto,
   loadActivityHistory,
+  addRemark,
   signedPhotoUrls,
   updateActivity,
   uploadActivityPhoto,
@@ -27,13 +27,13 @@ import {
   type Attachment,
 } from "@/data/store";
 import { baselineSlipDays, displayStatus, projectedEnd, slipDays } from "@/domain/schedule";
-import { REMARK_KIND_LABELS, STATUS_LABELS, TRADE_LABELS, type Activity, type ActivityStatus, type AuditEntry } from "@/domain/types";
+import { REMARK_KIND_LABELS, STATUS_LABELS, TRADE_LABELS, type Activity, type ActivityStatus, type AuditEntry, type Remark } from "@/domain/types";
 import { useChangeOrderData, useMoneyData } from "@/hooks/use-module-data";
 import { usePermissions } from "@/hooks/use-permissions";
-import { durationDays, formatDate, formatDateTime, todayISO, istDateOf } from "@/lib/dates";
+import { durationDays, formatDate, formatDateTime, todayISO } from "@/lib/dates";
 import { useCurrentUser } from "@/stores/session";
 
-type Tab = "overview" | "photos" | "remarks" | "history";
+type Tab = "overview" | "photos" | "remarks";
 
 /** Everything about one activity in one place (FR-1.10): dates & variance, links, photos, remarks, history. */
 export function ActivityDetailSheet({
@@ -41,7 +41,6 @@ export function ActivityDetailSheet({
   onOpenChange,
   onSelect,
   onEdit,
-  onRemarks,
 }: {
   activityId: string | null;
   onOpenChange: (open: boolean) => void;
@@ -57,7 +56,7 @@ export function ActivityDetailSheet({
     <Sheet open={!!activity} onOpenChange={onOpenChange}>
       <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-xl">
         {activity ? (
-          <Detail activity={activity} tab={tab} setTab={setTab} onSelect={onSelect} onEdit={onEdit} onRemarks={onRemarks} />
+          <Detail activity={activity} tab={tab} setTab={setTab} onSelect={onSelect} onEdit={onEdit} />
         ) : null}
       </SheetContent>
     </Sheet>
@@ -70,14 +69,12 @@ function Detail({
   setTab,
   onSelect,
   onEdit,
-  onRemarks,
 }: {
   activity: Activity;
   tab: Tab;
   setTab: (t: Tab) => void;
   onSelect: (id: string) => void;
   onEdit: (a: Activity) => void;
-  onRemarks: (a: Activity) => void;
 }) {
   const today = todayISO();
   const actor = useCurrentUser();
@@ -118,7 +115,6 @@ function Detail({
     { id: "overview", label: "Overview" },
     { id: "photos", label: "Photos", count: myPhotos.length },
     { id: "remarks", label: "Remarks", count: myRemarks.length },
-    ...(seesHistory ? [{ id: "history" as Tab, label: "History" }] : []),
   ];
 
   return (
@@ -143,9 +139,6 @@ function Detail({
               {canManage ? <Pencil aria-hidden /> : <TrendingUp aria-hidden />} {canManage ? "Edit" : "Update progress"}
             </Button>
           ) : null}
-          <Button size="sm" variant="outline" onClick={() => onRemarks(a)}>
-            <MessageSquare aria-hidden /> Add remark
-          </Button>
         </div>
       </SheetHeader>
 
@@ -211,6 +204,8 @@ function Detail({
               <LinkRow label="Followed by" items={successors} onSelect={onSelect} today={today} />
             </div>
 
+            <UpdateComposer activity={a} canPhoto={editable || canManage} />
+
             {boqLines.length > 0 ? (
               <div className="space-y-2">
                 <h3 className="text-sm font-medium">Budget (BOQ lines)</h3>
@@ -274,10 +269,18 @@ function Detail({
                 ) : null}
               </div>
             ) : null}
+            {seesHistory ? (
+              <div className="space-y-2">
+                <h3 className="flex items-center gap-1.5 text-sm font-medium">
+                  <History className="size-4" aria-hidden /> History
+                </h3>
+                <HistoryList activityId={a.id} />
+              </div>
+            ) : null}
           </div>
         ) : null}
 
-        {tab === "photos" ? <Photos activity={a} photos={myPhotos} canUpload={editable || canManage} canDelete={can("schedule", "delete")} /> : null}
+        {tab === "photos" ? <Photos photos={myPhotos} canDelete={can("schedule", "delete")} /> : null}
 
         {tab === "remarks" ? (
           myRemarks.length === 0 ? (
@@ -285,20 +288,15 @@ function Detail({
           ) : (
             <ul className="space-y-4">
               {myRemarks.map((r) => (
-                <li key={r.id} className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <Badge variant={r.kind === "note" ? "outline" : "warning"}>{REMARK_KIND_LABELS[r.kind]}</Badge>
-                    <span className="font-medium">{r.userName}</span>
-                    <span className="text-muted-foreground">{formatDateTime(r.at)}</span>
-                  </div>
+                <li key={r.id} className="space-y-1 border-b pb-3 last:border-0">
                   <p className="text-sm whitespace-pre-wrap">{r.text}</p>
+                  <p className="text-muted-foreground text-xs tabular-nums">{formatDateTime(r.at)}</p>
                 </li>
               ))}
             </ul>
           )
         ) : null}
 
-        {tab === "history" ? <HistoryList activityId={a.id} /> : null}
       </div>
     </>
   );
@@ -375,20 +373,8 @@ function LinkRow({
 
 /* ───────────────────────────── photos ───────────────────────────── */
 
-function Photos({
-  activity,
-  photos,
-  canUpload,
-  canDelete,
-}: {
-  activity: Activity;
-  photos: Attachment[];
-  canUpload: boolean;
-  canDelete: boolean;
-}) {
+function Photos({ photos, canDelete }: { photos: Attachment[]; canDelete: boolean }) {
   const [urls, setUrls] = React.useState<Record<string, string>>({});
-  const [busy, setBusy] = React.useState(false);
-  const [message, setMessage] = React.useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [viewing, setViewing] = React.useState<Attachment | null>(null);
   const [deleting, setDeleting] = React.useState<Attachment | null>(null);
 
@@ -403,40 +389,15 @@ function Photos({
     };
   }, [key]);
 
-  async function onFiles(files: File[]) {
-    if (files.length === 0) return;
-    setBusy(true);
-    setMessage(null);
-    let queued = 0;
-    for (const file of files) {
-      const r = await uploadActivityPhoto(activity.id, file);
-      if (!r.ok) {
-        setMessage({ tone: "error", text: r.error });
-        break;
-      }
-      if (r.queued) queued++;
-    }
-    setBusy(false);
-    if (queued > 0) setMessage({ tone: "ok", text: `${queued} photo(s) saved on this device — they'll upload when you're back online.` });
-  }
-
   const src = (p: Attachment) => p.localUrl ?? urls[p.storagePath];
 
   return (
     <div className="space-y-3">
-      {canUpload ? (
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <PhotoSourceButtons onFiles={onFiles} busy={busy} />
-        </div>
-      ) : null}
-      {message ? (
-        <p className={`text-sm ${message.tone === "error" ? "text-destructive" : "text-muted-foreground"}`}>{message.text}</p>
-      ) : null}
 
       {photos.length === 0 ? (
         <div className="text-muted-foreground flex flex-col items-center gap-2 rounded-md border border-dashed py-10 text-sm">
           <ImageOff className="size-6" aria-hidden />
-          No progress photos yet.
+          No photos yet — add them with an update on the Overview tab.
         </div>
       ) : (
         <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -453,7 +414,7 @@ function Photos({
               <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-black/55 px-1.5 py-1 text-[11px] text-white">
                 <span className="flex items-center gap-1">
                   {p.pending ? <Clock className="size-3" aria-hidden /> : null}
-                  {p.pending ? "Waiting to upload" : formatDate(istDateOf(p.createdAt))}
+                  {p.pending ? "Waiting to upload" : formatDateTime(p.createdAt)}
                 </span>
                 {canDelete && !p.pending ? (
                   <button onClick={() => setDeleting(p)} aria-label="Delete photo" className="opacity-80 hover:opacity-100">
@@ -486,6 +447,134 @@ function Photos({
         description="The photo is removed for everyone. This is recorded in the change log."
         onConfirm={() => (deleting ? deleteActivityPhoto(deleting.id) : { ok: true as const })}
       />
+    </div>
+  );
+}
+
+/* ───────────────────────────── post an update ───────────────────────────── */
+
+/** Write a remark and/or add photos right in the panel — one Post for both. */
+function UpdateComposer({ activity, canPhoto }: { activity: Activity; canPhoto: boolean }) {
+  const [text, setText] = React.useState("");
+  const [kind, setKind] = React.useState<Remark["kind"]>("note");
+  const [files, setFiles] = React.useState<{ file: File; url: string }[]>([]);
+  const [busy, setBusy] = React.useState(false);
+  const [msg, setMsg] = React.useState<{ tone: "ok" | "err"; text: string } | null>(null);
+
+  React.useEffect(() => {
+    setText("");
+    setKind("note");
+    setFiles((f) => {
+      f.forEach((x) => URL.revokeObjectURL(x.url));
+      return [];
+    });
+    setMsg(null);
+  }, [activity.id]);
+
+  function addFiles(list: File[]) {
+    setMsg(null);
+    setFiles((f) => [...f, ...list.map((file) => ({ file, url: URL.createObjectURL(file) }))]);
+  }
+  function removeFile(i: number) {
+    setFiles((f) => {
+      URL.revokeObjectURL(f[i]!.url);
+      return f.filter((_, k) => k !== i);
+    });
+  }
+
+  async function post() {
+    if (!text.trim() && files.length === 0) {
+      setMsg({ tone: "err", text: "Write something or add a photo." });
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    let queued = 0;
+    let uploaded = 0;
+    for (const f of files) {
+      const r = await uploadActivityPhoto(activity.id, f.file);
+      if (!r.ok) {
+        setBusy(false);
+        setFiles((all) => all.slice(uploaded));
+        setMsg({ tone: "err", text: r.error });
+        return;
+      }
+      uploaded++;
+      if (r.queued) queued++;
+    }
+    if (text.trim()) {
+      const r = await addRemark({ activityId: activity.id, text, kind });
+      if (!r.ok) {
+        setBusy(false);
+        setFiles([]);
+        setMsg({ tone: "err", text: r.error });
+        return;
+      }
+    }
+    files.forEach((f) => URL.revokeObjectURL(f.url));
+    setFiles([]);
+    setText("");
+    setKind("note");
+    setBusy(false);
+    setMsg({
+      tone: "ok",
+      text: queued ? `Posted. ${queued} photo(s) will upload when you're back online.` : "Posted.",
+    });
+  }
+
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      <h3 className="flex items-center gap-1.5 text-sm font-medium">
+        <MessageSquare className="size-4" aria-hidden /> Post an update
+      </h3>
+      <textarea
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setMsg(null);
+        }}
+        rows={3}
+        placeholder="What happened on site? e.g. Shuttering done for 6 columns; concrete tomorrow."
+        className="border-input bg-background w-full rounded-md border px-3 py-2 text-sm"
+        aria-label="Update text"
+      />
+      {files.length > 0 ? (
+        <ul className="flex flex-wrap gap-2">
+          {files.map((f, i) => (
+            <li key={f.url} className="relative size-16">
+              {/* eslint-disable-next-line @next/next/no-img-element -- local preview */}
+              <img src={f.url} alt="" className="size-full rounded-md object-cover" />
+              <button
+                type="button"
+                onClick={() => removeFile(i)}
+                className="bg-background absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full border text-xs shadow-sm"
+                aria-label="Remove photo"
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {canPhoto ? <PhotoSourceButtons onFiles={addFiles} busy={busy} /> : null}
+        <select
+          value={kind}
+          onChange={(e) => setKind(e.target.value as Remark["kind"])}
+          className="border-input bg-background h-9 rounded-md border px-2 text-sm"
+          aria-label="Type of remark"
+        >
+          {(Object.keys(REMARK_KIND_LABELS) as Remark["kind"][]).map((k) => (
+            <option key={k} value={k}>
+              {REMARK_KIND_LABELS[k]}
+            </option>
+          ))}
+        </select>
+        <Button className="ml-auto" disabled={busy || (!text.trim() && files.length === 0)} onClick={post}>
+          {busy ? "Posting…" : "Post"}
+        </Button>
+      </div>
+      {msg ? <p className={`text-xs ${msg.tone === "ok" ? "text-emerald-600" : "text-destructive"}`}>{msg.text}</p> : null}
     </div>
   );
 }
