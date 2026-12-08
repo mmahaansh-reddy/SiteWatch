@@ -21,12 +21,13 @@ import {
   deleteActivityPhoto,
   loadActivityHistory,
   signedPhotoUrls,
+  updateActivity,
   uploadActivityPhoto,
   useData,
   type Attachment,
 } from "@/data/store";
 import { baselineSlipDays, displayStatus, projectedEnd, slipDays } from "@/domain/schedule";
-import { REMARK_KIND_LABELS, STATUS_LABELS, TRADE_LABELS, type Activity, type AuditEntry } from "@/domain/types";
+import { REMARK_KIND_LABELS, STATUS_LABELS, TRADE_LABELS, type Activity, type ActivityStatus, type AuditEntry } from "@/domain/types";
 import { useChangeOrderData, useMoneyData } from "@/hooks/use-module-data";
 import { usePermissions } from "@/hooks/use-permissions";
 import { durationDays, formatDate, formatDateTime, todayISO, istDateOf } from "@/lib/dates";
@@ -135,6 +136,7 @@ function Detail({
             <ProgressBar value={a.progress} />
           </div>
         </SheetDescription>
+        {editable ? <QuickStatus activity={a} /> : null}
         <div className="flex flex-wrap gap-2 pt-2">
           {editable ? (
             <Button size="sm" onClick={() => onEdit(a)}>
@@ -575,5 +577,112 @@ function HistoryList({ activityId }: { activityId: string }) {
         );
       })}
     </ol>
+  );
+}
+
+/**
+ * Update status and % complete right in the activity panel (no need to open Edit).
+ * Completed = 100 %; Not started = 0 % with no start date; In progress / On hold keep the % entered.
+ */
+function QuickStatus({ activity: a }: { activity: Activity }) {
+  const [status, setStatus] = React.useState<ActivityStatus>(a.status);
+  const [pct, setPct] = React.useState(String(a.progress));
+  const [busy, setBusy] = React.useState(false);
+  const [msg, setMsg] = React.useState<{ tone: "ok" | "err"; text: string } | null>(null);
+
+  // Follow the activity when it changes elsewhere (or another activity is opened).
+  React.useEffect(() => {
+    setStatus(a.status);
+    setPct(String(a.progress));
+    setMsg(null);
+  }, [a.id, a.status, a.progress]);
+
+  function chooseStatus(next: ActivityStatus) {
+    setStatus(next);
+    setMsg(null);
+    if (next === "completed") setPct("100");
+    else if (next === "not_started") setPct("0");
+    else if (Number(pct) >= 100) setPct("90");
+  }
+
+  function choosePct(v: string) {
+    setPct(v);
+    setMsg(null);
+    const n = Number(v);
+    if (v === "" || !Number.isFinite(n)) return;
+    if (n >= 100) setStatus("completed");
+    else if (status === "completed" || (status === "not_started" && n > 0)) setStatus("in_progress");
+  }
+
+  const n = Number(pct);
+  const changed = status !== a.status || n !== a.progress;
+
+  async function save() {
+    if (pct === "" || !Number.isFinite(n) || n < 0 || n > 100) {
+      setMsg({ tone: "err", text: "Enter a % between 0 and 100." });
+      return;
+    }
+    if (status === "in_progress" && n >= 100) {
+      setMsg({ tone: "err", text: "100% is Completed — choose Completed, or a lower %." });
+      return;
+    }
+    const today = todayISO();
+    const patch =
+      status === "completed"
+        ? { progress: 100, status }
+        : status === "not_started"
+          ? { progress: 0, status, actualStart: null, actualEnd: null }
+          : { progress: Math.round(n), status, actualEnd: null, actualStart: a.actualStart ?? today };
+    setBusy(true);
+    const r = await updateActivity(a.id, patch);
+    setBusy(false);
+    setMsg(r.ok ? { tone: "ok", text: "Saved." } : { tone: "err", text: r.error });
+  }
+
+  return (
+    <div className="bg-muted/40 mt-2 rounded-lg border p-3">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="grid gap-1 text-xs font-medium">
+          Status
+          <select
+            value={status}
+            onChange={(e) => chooseStatus(e.target.value as ActivityStatus)}
+            className="border-input bg-background h-9 rounded-md border px-2 text-sm"
+            aria-label="Status"
+          >
+            {(["not_started", "in_progress", "on_hold", "completed"] as ActivityStatus[]).map((s) => (
+              <option key={s} value={s}>
+                {STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grid gap-1 text-xs font-medium">
+          % complete
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={100}
+            step={5}
+            value={pct}
+            onChange={(e) => choosePct(e.target.value)}
+            className="border-input bg-background h-9 w-20 rounded-md border px-2 text-sm tabular-nums"
+            aria-label="Percent complete"
+          />
+        </label>
+        <div className="flex gap-1">
+          {[25, 50, 75, 100].map((v) => (
+            <Button key={v} type="button" size="sm" variant="outline" className="h-9 px-2 tabular-nums" onClick={() => choosePct(String(v))}>
+              {v}%
+            </Button>
+          ))}
+        </div>
+        <Button size="sm" className="h-9" disabled={!changed || busy} onClick={save}>
+          {busy ? "Saving…" : "Save"}
+        </Button>
+      </div>
+      {msg ? <p className={`mt-2 text-xs ${msg.tone === "ok" ? "text-emerald-600" : "text-destructive"}`}>{msg.text}</p> : null}
+    </div>
   );
 }
