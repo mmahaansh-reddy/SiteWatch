@@ -139,7 +139,10 @@ export function WorkOrderDialog({ open, onOpenChange, workOrder }: { open: boole
             ) : null}
             <div className="grid max-h-48 gap-1 overflow-y-auto text-sm">
               {phases.map((p) => {
-                const acts = activities.filter((a) => a.phaseId === p.id && (a.vendorId === f.vendorId || f.activityIds.includes(a.id)));
+                // This vendor's activities, plus any with no vendor yet (e.g. imported from a CSV), plus ones already ticked.
+                const acts = activities.filter(
+                  (a) => a.phaseId === p.id && ((!!f.vendorId && a.vendorId === f.vendorId) || !a.vendorId || f.activityIds.includes(a.id)),
+                );
                 if (!acts.length) return null;
                 return (
                   <div key={p.id}>
@@ -153,12 +156,13 @@ export function WorkOrderDialog({ open, onOpenChange, workOrder }: { open: boole
                           onChange={(e) => set("activityIds", e.target.checked ? [...f.activityIds, a.id] : f.activityIds.filter((x) => x !== a.id))}
                         />
                         {a.name}
+                        {!a.vendorId ? <span className="text-muted-foreground text-xs">· no vendor yet</span> : null}
                       </label>
                     ))}
                   </div>
                 );
               })}
-              {!f.vendorId ? <p className="text-muted-foreground">Choose a vendor to see its activities.</p> : null}
+              {!f.vendorId ? <p className="text-muted-foreground">Choose a vendor to also see the activities already assigned to it.</p> : null}
             </div>
           </fieldset>
           <FormError message={error} />
@@ -215,7 +219,14 @@ export function MilestoneDialog({
 
   if (!workOrder) return null;
   const covered = links[workOrder.id] ?? [];
-  const actOptions = activities.filter((a) => covered.includes(a.id) || a.vendorId === workOrder.vendorId);
+  // This work order's own activities first, then every other activity grouped by phase (any activity
+  // can trigger a payment; activities imported without a vendor or work-order link must still be pickable).
+  const ownActs = activities.filter((a) => covered.includes(a.id) || a.vendorId === workOrder.vendorId);
+  const ownIds = new Set(ownActs.map((a) => a.id));
+  const otherByPhase = [...phases]
+    .sort((x, y) => x.order - y.order)
+    .map((p) => ({ phase: p, acts: activities.filter((a) => a.phaseId === p.id && !ownIds.has(a.id)) }))
+    .filter((g) => g.acts.length > 0);
   const others = milestones.filter((m) => m.workOrderId === workOrder.id && m.id !== milestone?.id);
   const share = scheduledShare(workOrder, others);
   const amount = Math.round(Number(f.amount || 0) * 100);
@@ -291,10 +302,23 @@ export function MilestoneDialog({
             <Field label="Activity" htmlFor="ms-ac">
               <NativeSelect id="ms-ac" value={f.activityId} disabled={!!locked} onChange={(e) => setF((s) => ({ ...s, activityId: e.target.value }))}>
                 <option value="">Choose…</option>
-                {actOptions.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
+                {ownActs.length ? (
+                  <optgroup label={`In ${workOrder.number}`}>
+                    {ownActs.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+                {otherByPhase.map((g) => (
+                  <optgroup key={g.phase.id} label={g.phase.name}>
+                    {g.acts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </NativeSelect>
             </Field>
