@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import * as React from "react";
 
 import { Field, FormError } from "@/components/common/field";
@@ -263,7 +264,7 @@ export function MilestoneDialog({
           </DialogHeader>
           {workOrders.filter((w) => w.status !== "terminated").length === 0 ? (
             <p className="text-sm">
-              There are no work orders yet. Create one under <a href="/payments" className="font-medium underline">Payment Schedule → + Work order</a>, then come back.
+              There are no work orders yet. Create one under <Link href="/payments" className="font-medium underline">Payment Schedule → + Work order</Link>, then come back.
             </p>
           ) : (
             <Field label="Work order" htmlFor="ms-wo">
