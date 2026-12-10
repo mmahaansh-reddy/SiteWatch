@@ -17,6 +17,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { approveMilestone, nextWorkOrderNumber, saveMilestone, saveWorkOrder, useMoney } from "@/data/money";
 import { useData } from "@/data/store";
+import { useMoneyData } from "@/hooks/use-module-data";
 import { scheduledShare, triggerProgress, type Milestone, type WorkOrder } from "@/domain/budget";
 import { formatINR } from "@/lib/money";
 
@@ -180,25 +181,50 @@ export function WorkOrderDialog({ open, onOpenChange, workOrder }: { open: boole
   );
 }
 
+/** Opened from an activity's menu: loads payment data, then the milestone form preset to that activity. */
+export function ActivityMilestoneDialog({ activityId, onClose }: { activityId: string; onClose: () => void }) {
+  useMoneyData();
+  return <MilestoneDialog open onOpenChange={(o) => !o && onClose()} workOrder={null} milestone={null} presetActivityId={activityId} />;
+}
+
 /** FR-14.1: milestone tied to completing a phase or an activity, not a calendar date. */
 export function MilestoneDialog({
   open,
   onOpenChange,
-  workOrder,
+  workOrder: fixedWorkOrder,
   milestone,
+  presetActivityId = null,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  /** null + presetActivityId = opened from an activity: the person picks the work order here. */
   workOrder: WorkOrder | null;
   milestone: Milestone | null;
+  presetActivityId?: string | null;
 }) {
   const phases = useData((s) => s.phases);
   const activities = useData((s) => s.activities);
   const milestones = useMoney((s) => s.milestones);
   const links = useMoney((s) => s.workOrderActivities);
+  const workOrders = useMoney((s) => s.workOrders);
   const [f, setF] = React.useState({ label: "", pct: "", amount: "", kind: "phase" as "phase" | "activity" | "advance", phaseId: "", activityId: "" });
+  const [woId, setWoId] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const choosing = !fixedWorkOrder && !!presetActivityId;
+  const workOrder = fixedWorkOrder ?? workOrders.find((w) => w.id === woId) ?? null;
+
+  // From an activity: default to the work order that covers it, else one for its vendor, else the only one.
+  React.useEffect(() => {
+    if (!open || !choosing) return;
+    const act = activities.find((a) => a.id === presetActivityId);
+    const open_ = workOrders.filter((w) => w.status !== "terminated");
+    const pick =
+      open_.find((w) => (links[w.id] ?? []).includes(presetActivityId!)) ??
+      open_.find((w) => !!act?.vendorId && w.vendorId === act.vendorId) ??
+      (open_.length === 1 ? open_[0] : undefined);
+    setWoId(pick?.id ?? "");
+  }, [open, choosing, presetActivityId, workOrders, links, activities]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -213,10 +239,55 @@ export function MilestoneDialog({
             phaseId: milestone.triggerPhaseId ?? "",
             activityId: milestone.triggerActivityId ?? "",
           }
-        : { label: "", pct: "", amount: "", kind: "phase", phaseId: "", activityId: "" },
+        : presetActivityId
+          ? {
+              label: `On completion of ${activities.find((a) => a.id === presetActivityId)?.name ?? "this activity"}`,
+              pct: "",
+              amount: "",
+              kind: "activity",
+              phaseId: "",
+              activityId: presetActivityId,
+            }
+          : { label: "", pct: "", amount: "", kind: "phase", phaseId: "", activityId: "" },
     );
-  }, [open, milestone]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when (re)opened
+  }, [open, milestone, presetActivityId]);
 
+  if (!workOrder && choosing) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Link to payment schedule</DialogTitle>
+            <DialogDescription>A payment milestone belongs to a vendor&apos;s work order. Choose which one pays for this activity.</DialogDescription>
+          </DialogHeader>
+          {workOrders.filter((w) => w.status !== "terminated").length === 0 ? (
+            <p className="text-sm">
+              There are no work orders yet. Create one under <a href="/payments" className="font-medium underline">Payment Schedule → + Work order</a>, then come back.
+            </p>
+          ) : (
+            <Field label="Work order" htmlFor="ms-wo">
+              <NativeSelect id="ms-wo" value={woId} onChange={(e) => setWoId(e.target.value)}>
+                <option value="">Choose…</option>
+                {workOrders
+                  .filter((w) => w.status !== "terminated")
+                  .map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.number} · {w.title}
+                    </option>
+                  ))}
+              </NativeSelect>
+            </Field>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
   if (!workOrder) return null;
   const covered = links[workOrder.id] ?? [];
   // This work order's own activities first, then every other activity grouped by phase (any activity
@@ -264,6 +335,19 @@ export function MilestoneDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
+          {choosing ? (
+            <Field label="Work order" htmlFor="ms-wo2">
+              <NativeSelect id="ms-wo2" value={woId} onChange={(e) => setWoId(e.target.value)}>
+                {workOrders
+                  .filter((w) => w.status !== "terminated")
+                  .map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.number} · {w.title}
+                    </option>
+                  ))}
+              </NativeSelect>
+            </Field>
+          ) : null}
           <Field label="Milestone" htmlFor="ms-l">
             <Input id="ms-l" value={f.label} disabled={!!locked} onChange={(e) => setF((s) => ({ ...s, label: e.target.value }))} placeholder="e.g. 40% on basement roof slab completion" />
           </Field>

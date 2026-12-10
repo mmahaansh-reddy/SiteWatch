@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   MessageSquare,
+  IndianRupee,
   MoreHorizontal,
   PanelRightOpen,
   Pencil,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
+import { ActivityMilestoneDialog } from "@/components/money/payment-dialogs";
 import { ExplainTip } from "@/components/common/explain-tip";
 import { DataReady } from "@/components/common/data-ready";
 import { ProgressBar, StatusBadge } from "@/components/common/status-badge";
@@ -108,6 +110,7 @@ function ScheduleInner() {
   const today = todayISO();
 
   const [dialog, setDialog] = React.useState<Dialog>(null);
+  const [payFor, setPayFor] = React.useState<string | null>(null);
   const [phaseFilter, setPhaseFilter] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<DisplayStatus | "">("");
   const [vendorFilter, setVendorFilter] = React.useState("");
@@ -216,6 +219,11 @@ function ScheduleInner() {
               <DropdownMenuItem onSelect={() => panels.remarks(a)}>
                 <MessageSquare /> Remarks
               </DropdownMenuItem>
+              {can("payments", "create") ? (
+                <DropdownMenuItem onSelect={() => setPayFor(a.id)}>
+                  <IndianRupee /> Link to payment schedule
+                </DropdownMenuItem>
+              ) : null}
               {canReorder ? (
                 <>
                   <DropdownMenuSeparator />
@@ -524,6 +532,7 @@ function ScheduleInner() {
       )}
 
       {panels.element}
+      {payFor ? <ActivityMilestoneDialog activityId={payFor} onClose={() => setPayFor(null)} /> : null}
       <ActivityDialog
         open={dialog?.kind === "activity"}
         onOpenChange={(o) => !o && setDialog(null)}
